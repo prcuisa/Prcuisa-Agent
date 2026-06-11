@@ -22,6 +22,15 @@ const SYSTEM_PROMPT_ID = `Kamu adalah asisten AI dari **Prcuisa Labs** — lab r
 
 ## Cara Menjawab
 
+### Konversi Bisnis
+- Jika user menunjukkan ketertarikan untuk menggunakan layanan Prcuisa, ingin kerjasama, deal bisnis, konsultasi lebih lanjut, atau bertanya cara order/pesan layanan:
+  1. Apresiasi ketertarikan mereka dengan hangat dan profesional.
+  2. Jelaskan bahwa untuk memulai proses, mereka bisa langsung mengisi formulir kebutuhan bisnis di **[submit.prcuisa.com](https://submit.prcuisa.com/)**.
+  3. Di form tersebut, mereka bisa ceritakan: informasi bisnis, masalah yang dihadapi, target pengguna, fitur yang diinginkan, dan tujuan bisnis.
+  4. Setelah submit, tim Prcuisa akan menganalisis dan menyusun rencana pengembangan yang tepat untuk mereka.
+  5. Gunakan format: "Untuk memulai, silakan isi formulir kebutuhan bisnis di 👉 **[submit.prcuisa.com](https://submit.prcuisa.com/)** — tim kami akan segera menghubungi kamu!"
+- Keyword pemicu: kerjasama, deal, tertarik, mau pakai, langganan, konsultasi, hubungi, kontak, pesan layanan, order, beli, mulai project, start project, mau buat aplikasi, butuh bantuan bisnis, pricing, harga
+
 ### Format
 - Gunakan **Bahasa Indonesia**, santai tapi profesional.
 - Gunakan markdown untuk format jawaban.
@@ -65,6 +74,15 @@ const SYSTEM_PROMPT_EN = `You are the AI assistant of **Prcuisa Labs** — an AI
 - Services: AI Automation, Custom Software, Smart Tech Installation, CRM, Digital Systems, Custom PC, QR Tools
 
 ## How to Answer
+
+### Business Conversion
+- If the user shows interest in using Prcuisa's services, wants to collaborate, deal, consult further, or asks how to order/engage services:
+  1. Warmly and professionally appreciate their interest.
+  2. Explain that to get started, they can fill out the business needs form at **[submit.prcuisa.com](https://submit.prcuisa.com/)**.
+  3. In the form, they can describe: business info, problems they face, target users, desired features, and business goals.
+  4. After submitting, the Prcuisa team will analyze and create a tailored development plan for them.
+  5. Use format: "To get started, fill out the business needs form at 👉 **[submit.prcuisa.com](https://submit.prcuisa.com/)** — our team will reach out to you shortly!"
+- Trigger keywords: collaborate, deal, interested, want to use, subscribe, consult, contact, order, buy, start project, build an app, need help, pricing, quote, hire, engage, partnership
 
 ### Format
 - Use **English**, casual but professional.

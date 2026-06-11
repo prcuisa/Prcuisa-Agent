@@ -60,10 +60,10 @@ export function ChatInput({
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={lang === "id" ? "Ketik pesan..." : "Type a message..."}
-          disabled={disabled || isLoading}
+          disabled={disabled}
           rows={1}
           className={cn(
-            "flex-1 resize-none bg-transparent text-sm leading-relaxed py-2",
+            "flex-1 resize-none bg-transparent text-base md:text-sm leading-relaxed py-2",
             "placeholder:text-[#9ca3af] dark:placeholder:text-[#6b7280] focus:outline-none",
             "min-h-[24px] max-h-[160px] text-foreground"
           )}

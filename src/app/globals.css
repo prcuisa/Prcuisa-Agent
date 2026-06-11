@@ -166,6 +166,30 @@ html.dark {
   -webkit-overflow-scrolling: touch;
 }
 
+/* ── iOS Input Zoom Prevention ── */
+@supports (-webkit-touch-callout: none) {
+  textarea,
+  input,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* ── Fix iOS keyboard & viewport ── */
+html {
+  height: -webkit-fill-available;
+}
+
+body {
+  min-height: -webkit-fill-available;
+}
+
+/* ── Prevent iOS touch zoom on inputs ── */
+input,
+textarea {
+  touch-action: manipulation;
+}
+
 /* ── Chat Background — clean solid (no images) ── */
 .chat-bg {
   background-color: #f9fafb;

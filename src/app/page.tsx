@@ -114,6 +114,9 @@ export default function Home() {
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
+    const toolCallsMap = new Map<string, ToolCall>();
+    let fullContent = "";
+
     try {
       const response = await fetch("/api/agent", {
         method: "POST",
@@ -137,8 +140,6 @@ export default function Home() {
 
       const decoder = new TextDecoder();
       let buffer = "";
-      let fullContent = "";
-      const toolCallsMap = new Map<string, ToolCall>();
 
       while (true) {
         const { done, value } = await reader.read();
