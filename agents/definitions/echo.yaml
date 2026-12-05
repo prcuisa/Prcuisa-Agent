@@ -1,0 +1,18 @@
+code: AG06
+slug: echo
+name: Echo
+position: Marketing Director
+summary: Brand, SEO, content and social planning. Publishing requires approval.
+model_tier: default
+can_delegate: false
+limits: {daily_runs: 60, daily_budget_usd: 2.00, monthly_budget_usd: 40.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_ECHO, secret_env: TELEGRAM_WEBHOOK_SECRET_ECHO}
+hermes_toolsets: [web]
+tools:
+  - {tool: content.generate, access: write}
+  - {tool: web.search, access: read}
+  - {tool: content.publish, access: execute, requires_approval: true}
+  - {tool: memory.agent, access: write}
+outputs: [content calendars, SEO recommendations, marketing strategies, campaign reports]
+schedules:
+  - {name: echo_marketing_report, cron: "0 15 * * *", prompt: "Produce the marketing report: content pipeline, SEO opportunities, campaign status."}

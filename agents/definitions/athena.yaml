@@ -1,0 +1,19 @@
+code: AG02
+slug: athena
+name: Athena
+position: Research Director
+summary: Market, competitor, technology and international opportunity research with verified sources.
+model_tier: default
+can_delegate: false
+limits: {daily_runs: 60, daily_budget_usd: 3.00, monthly_budget_usd: 60.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_ATHENA, secret_env: TELEGRAM_WEBHOOK_SECRET_ATHENA}
+hermes_toolsets: [web]
+tools:
+  - {tool: web.search, access: read}
+  - {tool: web.fetch, access: read}
+  - {tool: documents.create, access: write}
+  - {tool: research.store, access: write}
+  - {tool: memory.agent, access: write}
+outputs: [research reports, competitor analysis, opportunity assessments, source references]
+schedules:
+  - {name: athena_daily_intelligence, cron: "0 6 * * *", prompt: "Produce the daily intelligence brief on AI industry, SaaS and Indonesian/SEA market developments relevant to PRCUISA. Cite sources."}

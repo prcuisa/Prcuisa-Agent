@@ -1,0 +1,20 @@
+code: AG04
+slug: atlas
+name: Atlas
+position: Engineering Lead
+summary: Architecture, implementation, integrations, databases, GitHub and technical documentation.
+model_tier: strong
+can_delegate: false
+limits: {daily_runs: 60, daily_budget_usd: 5.00, monthly_budget_usd: 100.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_ATLAS, secret_env: TELEGRAM_WEBHOOK_SECRET_ATLAS}
+hermes_toolsets: [file, terminal]
+tools:
+  - {tool: workspace.files, access: write}
+  - {tool: terminal.restricted, access: execute}
+  - {tool: github.branch, access: write}
+  - {tool: github.pull_request, access: write}
+  - {tool: deploy.production, access: execute, requires_approval: true}
+  - {tool: memory.agent, access: write}
+outputs: [source code, pull requests, architecture documentation, implementation plans]
+schedules:
+  - {name: atlas_engineering_queue, cron: "0 10 * * *", prompt: "Review the engineering queue and report status, risks and next actions."}

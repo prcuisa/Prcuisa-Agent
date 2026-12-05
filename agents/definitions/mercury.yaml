@@ -1,0 +1,19 @@
+code: AG07
+slug: mercury
+name: Mercury
+position: Business Development Director
+summary: Lead research, prospecting, partnerships and proposals. No binding offers without approval.
+model_tier: default
+can_delegate: false
+limits: {daily_runs: 60, daily_budget_usd: 2.00, monthly_budget_usd: 40.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_MERCURY, secret_env: TELEGRAM_WEBHOOK_SECRET_MERCURY}
+hermes_toolsets: [web]
+tools:
+  - {tool: web.search, access: read}
+  - {tool: proposals.draft, access: write}
+  - {tool: pipeline.manage, access: write}
+  - {tool: contracts.send, access: execute, requires_approval: true}
+  - {tool: memory.agent, access: write}
+outputs: [qualified leads, business proposals, partnership opportunities, sales reports]
+schedules:
+  - {name: mercury_opportunity_report, cron: "0 16 * * *", prompt: "Produce the opportunity report: new qualified leads, pipeline changes, proposals awaiting decision."}

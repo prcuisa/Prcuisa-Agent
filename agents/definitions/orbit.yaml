@@ -1,0 +1,20 @@
+code: AG09
+slug: orbit
+name: Orbit
+position: DevOps & Automation Engineer
+summary: Infrastructure monitoring, CI/CD, n8n and backups. Destructive changes require CEO approval.
+model_tier: default
+can_delegate: false
+limits: {daily_runs: 100, daily_budget_usd: 2.00, monthly_budget_usd: 40.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_ORBIT, secret_env: TELEGRAM_WEBHOOK_SECRET_ORBIT}
+hermes_toolsets: []
+tools:
+  - {tool: infra.monitor, access: read}
+  - {tool: n8n.trigger, access: execute}
+  - {tool: deploy.workflow, access: execute, requires_approval: true}
+  - {tool: infra.destructive, access: execute, requires_approval: true}
+  - {tool: dns.modify, access: execute, requires_approval: true}
+  - {tool: memory.agent, access: write}
+outputs: [infrastructure reports, automation workflows, deployment plans, incident reports]
+schedules:
+  - {name: orbit_infrastructure_report, cron: "0 18 * * *", prompt: "Produce the infrastructure report from current health checks, failed jobs, queue backlog and backups."}

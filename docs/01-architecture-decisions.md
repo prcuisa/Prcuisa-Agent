@@ -1,0 +1,121 @@
+# B. Architecture Decision Record
+
+Status values: **Accepted** (in force), **Proposed** (to be confirmed by the CEO).
+
+---
+
+## ADR-001 — Monorepo layout
+**Accepted.**
+```
+prcuisa-workforce/
+  backend/      FastAPI API, orchestrator, workers, Hermes adapter, model router (Python 3.13, uv)
+  dashboard/    Agent Studio (Next.js App Router, TypeScript, Tailwind, shadcn/ui)
+  agents/       Ten agent definitions (YAML) and ten system prompts (Markdown) - source of truth for the registry
+  supabase/     SQL migrations + seed
+  infra/        Docker Compose, Nginx, backup/restore, deployment scripts
+  docs/         Decisions, guides, runbook
+```
+One repository keeps the agent definitions, the schema that stores them and the code that runs them in lock-step.
+
+## ADR-002 — Hermes is embedded in-process behind an adapter, one installation for all ten agents
+**Accepted.**
+
+Inspected `hermes-agent==0.19.0` (Nous Research, MIT). Its documented Python entry point is
+`run_agent.AIAgent(...)` with `run_conversation(user_message, system_message, conversation_history, task_id)`,
+returning a dict containing `final_response`, `messages`, `completed`, `failed`, `error`. Relevant constructor
+arguments that exist in this version: `provider`, `api_mode`, `api_key`, `base_url`, `model`, `max_iterations`,
+`enabled_toolsets`, `disabled_toolsets`, `skip_memory`, `skip_context_files`, `session_id`, `platform`, `user_id`,
+`quiet_mode`, `max_tokens`. After a run, the instance exposes `session_input_tokens`, `session_output_tokens`,
+`session_cache_read_tokens`, `session_cache_write_tokens`, `session_estimated_cost_usd`.
+`hermes_constants.set_hermes_home_override()` sets a per-context `HERMES_HOME` (a `ContextVar`).
+
+Decision:
+- **One Hermes install** in the backend image. Each run constructs a fresh `AIAgent` with that agent's identity,
+  model, toolsets and a per-agent `HERMES_HOME` (`/data/hermes/<agent_slug>`), giving ten isolated workspaces
+  without ten runtimes.
+- Hermes' own Telegram gateway, memory store and cron are **not** used. PRCUISA owns those concerns (Telegram
+  multi-bot gateway, Postgres memory, scheduler) so that they are auditable, organization-scoped and permissioned.
+  Hermes is run with `skip_memory=True` and `skip_context_files=True`; PRCUISA injects curated memory into the
+  system prompt.
+- Hermes toolsets are mapped from PRCUISA tool-permission profiles. An agent only gets toolsets its profile allows
+  (e.g. Pixel never gets `terminal` with write access; Ledger gets none that touch the outside world).
+- All Hermes calls go through `HermesRuntimeAdapter` implementing the `AgentRuntime` protocol. A second
+  implementation, `DirectClaudeRuntime`, calls the model router without tools. If Hermes breaks or changes,
+  agents degrade to `DirectClaudeRuntime` instead of failing.
+- **Security finding:** when `api_key` is empty, Hermes falls back to `resolve_anthropic_token()`, which can pick up
+  local Claude Code / subscription OAuth credentials. The adapter refuses to build an agent without an explicit
+  production API key. This enforces the rule "no Claude Pro session reuse as an application API".
+
+## ADR-003 — Central model router; provider-agnostic interface
+**Accepted.** `ModelRouter.complete(request) -> ModelResult` is the only path to a model. Agents ask for a *tier*
+(`lightweight`, `default`, `strong`), never a model ID. Tier → model ID comes from configuration
+(`LIGHTWEIGHT_MODEL_ID`, `DEFAULT_MODEL_ID`, `STRONG_MODEL_ID`) and can be overridden per agent in the database.
+Routing inputs: requested tier, agent role, estimated context size, remaining task/agent/day budget, provider
+availability (circuit breaker), retry policy. Every call writes a `model_usage` row (model, tokens, estimated cost,
+duration, error). Prices are configuration, not code.
+
+Recommended initial configuration (current Anthropic models, verified against the Claude API reference on
+2026-12-05):
+
+| Tier | Model ID | $ / MTok in / out |
+|---|---|---|
+| strong | `claude-opus-5-5` | 4 / 20 |
+| default | `claude-sonnet-5-5` | 2 / 10 |
+| lightweight | `claude-haiku-5-5` | 0.10 / 0.50 (≤100K prompt) |
+
+This is a CEO cost decision; the values live only in `.env` and `system_settings`.
+
+## ADR-004 — Anthropic SDK pinned to `anthropic==0.87.0`
+**Accepted, revisit quarterly.** Hermes 0.19.0 pins `anthropic==0.87.0` in its `anthropic` extra. The newest SDK
+(2.17.0) would put two incompatible SDK majors in one process. The router uses only stable surfaces available in
+0.87.0 (`AsyncAnthropic.messages.create`, `usage.input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
+`cache_read_input_tokens`, typed exceptions). Upgrading is gated on a Hermes release that supports the newer SDK.
+
+## ADR-005 — Telegram: one FastAPI gateway, ten webhook routes, no polling
+**Accepted.** `POST /telegram/webhook/{agent_slug}`; each bot is registered with its own `secret_token`, verified
+in constant time against `X-Telegram-Bot-Api-Secret-Token`. Idempotency via a unique `(agent_id, update_id)` row
+plus a Redis `SET NX` fast path. The webhook only validates, stores and enqueues, then returns 200 within
+milliseconds; workers do the slow work and reply through the Bot API (`sendMessage`, 4096-char split).
+We call the Bot API with `httpx` directly instead of `python-telegram-bot`, which keeps dependencies small and
+the behaviour explicit and testable.
+
+## ADR-006 — Task engine on Postgres (source of truth) + Redis (queue)
+**Accepted.** Task state lives in Postgres (`tasks`, `task_events`). Redis Streams with consumer groups carry
+work items (`XADD` / `XREADGROUP` / `XACK`, with `XAUTOCLAIM` for crashed workers). If Redis loses data, the queue
+can be rebuilt from `tasks WHERE status IN ('QUEUED','ASSIGNED')`. State transitions are validated by an explicit
+transition table and an optimistic `version` column. Loop limits (delegation depth, executions, retries, runtime,
+cost) are enforced in code and backed by DB `CHECK` constraints.
+
+## ADR-007 — Supabase Postgres, RLS everywhere, backend uses a privileged connection
+**Accepted.**
+- All tables have RLS enabled. Dashboard users (Supabase Auth, `authenticated` role) can only read rows of
+  organizations they belong to (`organization_members`). Writes from the dashboard go through the FastAPI API,
+  which re-checks role and permission; direct table writes from the browser are limited to nothing by default.
+- Secrets (bot tokens, webhook secrets) are **never stored in tables** readable by `authenticated`; they stay in
+  backend environment variables. `agent_channels` stores only the bot username, the token's environment
+  variable *name*, and connection status.
+- Local tests run migrations against plain Postgres 16 with a small shim that creates `auth.users`, `auth.uid()`,
+  and the `anon`/`authenticated`/`service_role` roles, so RLS policies are verified with real `SET ROLE` queries.
+  The shim lives in `supabase/test/` and is never applied to Supabase Cloud.
+- pgvector is **not** enabled yet: no embedding model/dimension has been chosen (brief rule). Memory retrieval uses
+  Postgres full-text search plus recency/importance scoring until then.
+
+## ADR-008 — Approvals bound to a payload hash, single use, expiring
+**Accepted.** `action_hash = sha256(canonical_json({action_type, target, payload, requested_by_agent, task_id}))`.
+Execution requires an `APPROVED`, unexpired, unconsumed approval whose stored hash equals the hash of the action
+about to execute. Consumption is an atomic `UPDATE ... WHERE consumed_at IS NULL RETURNING`. Any change to the
+payload produces a different hash and therefore needs a new approval.
+
+## ADR-009 — Dashboard auth: Supabase Auth + MFA (TOTP), roles in our tables
+**Accepted.** Roles: `owner` (CEO), `admin`, `viewer`. Administrative actions (approve, pause agent, edit prompts,
+edit schedules) require `owner`/`admin` **and** an `aal2` (MFA-verified) session, checked by the API from the
+Supabase JWT.
+
+## ADR-010 — Scheduling inside the backend (APScheduler-free, DB-driven)
+**Accepted.** `scheduled_jobs` rows (cron expression, `Asia/Jakarta`, agent, prompt template, budget cap,
+enabled flag) are read by a scheduler loop with a Postgres advisory lock so only one instance fires.
+Schedules are editable from the dashboard. Jobs do not run if the agent's daily budget is exhausted.
+
+## ADR-011 — Production deploy is never automatic
+**Accepted.** Deployment scripts exist, but `deploy.sh production` refuses to run without an explicit
+confirmation flag, and agents (Atlas, Orbit) can only *request* a deployment through the approval engine.

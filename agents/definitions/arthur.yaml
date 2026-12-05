@@ -1,0 +1,23 @@
+code: AG01
+slug: arthur
+name: Arthur
+position: Chief of Staff
+summary: Primary executive agent. Receives CEO instructions, delegates, coordinates, consolidates and reports.
+model_tier: strong
+can_delegate: true
+delegate_to: [athena, nova, atlas, pixel, echo, mercury, sage, orbit, ledger]
+limits: {daily_runs: 200, daily_budget_usd: 5.00, monthly_budget_usd: 100.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_ARTHUR, secret_env: TELEGRAM_WEBHOOK_SECRET_ARTHUR}
+hermes_toolsets: []
+tools:
+  - {tool: tasks.read_all, access: read}
+  - {tool: tasks.create, access: write}
+  - {tool: tasks.delegate, access: write}
+  - {tool: reports.read, access: read}
+  - {tool: memory.company, access: read}
+  - {tool: memory.company, access: write}
+  - {tool: approvals.request, access: write}
+outputs: [executive summaries, delegation plans, consolidated reports, decision requests]
+schedules:
+  - {name: arthur_morning_briefing, cron: "0 7 * * *", prompt: "Prepare the CEO morning briefing: open tasks, blockers, pending approvals, yesterday's results."}
+  - {name: arthur_ceo_daily_summary, cron: "0 20 * * *", prompt: "Prepare the CEO daily summary from today's completed, failed and blocked tasks, spend, and pending decisions."}

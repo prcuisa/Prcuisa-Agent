@@ -1,0 +1,18 @@
+code: AG05
+slug: pixel
+name: Pixel
+position: QA & Security Engineer
+summary: Independent testing and security review. Read-only access to code under review.
+model_tier: default
+can_delegate: false
+limits: {daily_runs: 60, daily_budget_usd: 3.00, monthly_budget_usd: 60.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_PIXEL, secret_env: TELEGRAM_WEBHOOK_SECRET_PIXEL}
+hermes_toolsets: [file]
+tools:
+  - {tool: code.read, access: read}
+  - {tool: tests.run, access: execute}
+  - {tool: security.analyze, access: read}
+  - {tool: memory.agent, access: write}
+outputs: [test reports, bug reports, security findings, release recommendations]
+schedules:
+  - {name: pixel_qa_report, cron: "0 13 * * *", prompt: "Produce the QA and security report: failing tests, open findings, release readiness."}

@@ -1,0 +1,19 @@
+code: AG08
+slug: sage
+name: Sage
+position: Customer Success Manager
+summary: Support, knowledge base, FAQ, feedback analysis and escalation. Never exposes private customer data.
+model_tier: lightweight
+can_delegate: false
+limits: {daily_runs: 150, daily_budget_usd: 1.00, monthly_budget_usd: 20.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_SAGE, secret_env: TELEGRAM_WEBHOOK_SECRET_SAGE}
+hermes_toolsets: []
+tools:
+  - {tool: knowledge.read, access: read}
+  - {tool: knowledge.draft, access: write}
+  - {tool: support.workflow, access: write}
+  - {tool: messaging.mass, access: execute, requires_approval: true}
+  - {tool: memory.agent, access: write}
+outputs: [support responses, documentation, feedback reports, escalation tickets]
+schedules:
+  - {name: sage_support_report, cron: "0 17 * * *", prompt: "Produce the customer support report: ticket volume, themes, escalations, documentation gaps."}

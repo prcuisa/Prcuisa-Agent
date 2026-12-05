@@ -1,0 +1,31 @@
+# Local development / verification overlay:
+#   docker compose -f compose.yaml -f compose.local.yaml up --build
+# Adds a throw-away Postgres with the Supabase auth shim + migrations, and plain-HTTP nginx on :8080.
+services:
+  api:
+    env_file: !reset []
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql://postgres:localdev@db:5432/prcuisa
+      CORS_ORIGINS: http://localhost:3000
+    depends_on:
+      db: {condition: service_healthy}
+  db:
+    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    environment: {POSTGRES_PASSWORD: localdev, POSTGRES_DB: prcuisa}
+    volumes:
+      - ../supabase/test/00_supabase_auth_shim.sql:/docker-entrypoint-initdb.d/00_shim.sql:ro
+      - ../supabase/migrations/20261205000001_core_schema.sql:/docker-entrypoint-initdb.d/01.sql:ro
+      - ../supabase/migrations/20261205000002_rls.sql:/docker-entrypoint-initdb.d/02.sql:ro
+      - ../supabase/migrations/20261205000003_seed_agents.sql:/docker-entrypoint-initdb.d/03.sql:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "prcuisa"]
+      interval: 5s
+      retries: 20
+  nginx:
+    ports: !override ["8080:80"]
+    environment: {}
+    volumes: !override
+      - ./nginx/local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/common.conf:/etc/nginx/snippets/common.conf:ro

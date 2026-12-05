@@ -1,0 +1,50 @@
+# PRCUISA Labs — AI Workforce
+
+Ten specialised AI employees, ten Telegram bots, one orchestrator and the **Agent Studio** dashboard.
+
+> Status: **Phase 1 (Foundation) complete.** See `docs/` for the assessment, architecture decisions,
+> compatibility report, roadmap and the credentials still needed. Nothing here has been deployed.
+
+## Layout
+| Path | What |
+|---|---|
+| `backend/` | FastAPI API, orchestrator, workers, Hermes adapter, model router (Python 3.13, uv) |
+| `dashboard/` | Agent Studio — Next.js 16 App Router, TypeScript, Tailwind v4, shadcn/ui |
+| `agents/definitions/` | The ten agent definitions (YAML) — registry source of truth |
+| `agents/prompts/` | Ten system prompts + shared company/security preamble |
+| `supabase/migrations/` | Schema, RLS, generated seed of the ten agents |
+| `infra/` | Docker Compose, Nginx, env template |
+| `docs/` | Decisions and guides |
+
+## Local development
+
+Prerequisites: Python 3.13 + [uv](https://docs.astral.sh/uv/), Node 22, Docker, PostgreSQL 16 and Redis 7 (for tests).
+
+```bash
+# Backend
+cd backend
+uv sync --extra hermes
+# Tests need a throw-away Postgres superuser DSN and Redis on :6390 (local/CI only):
+export TEST_DATABASE_ADMIN_URL="postgresql://postgres@localhost:54329/postgres?host=/tmp"
+redis-server --port 6390 --daemonize yes --save ""
+uv run pytest
+uv run ruff check app tests
+
+# After editing agents/definitions/*.yaml, regenerate the seed migration (a test enforces this):
+uv run python -m app.cli.seed_sql > ../supabase/migrations/20261205000003_seed_agents.sql
+
+# Full stack (API + Redis + local Postgres + Nginx on :8080)
+cd ../infra
+export REDIS_PASSWORD=$(openssl rand -hex 16)
+docker compose -f compose.yaml -f compose.local.yaml up -d --build
+curl localhost:8080/health
+
+# Dashboard
+cd ../dashboard
+npm ci
+npm run typecheck && npm run lint && npx next build
+npm run dev      # http://localhost:3000 (needs NEXT_PUBLIC_SUPABASE_* to sign in)
+```
+
+If you build images behind a TLS-inspecting proxy, pass its CA as a BuildKit secret (never baked into the image):
+`docker build --secret id=extra_ca,src=/path/ca.crt -f backend/Dockerfile .`

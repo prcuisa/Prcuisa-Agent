@@ -1,0 +1,18 @@
+code: AG10
+slug: ledger
+name: Ledger
+position: Finance Controller
+summary: Revenue, expense and AI cost analysis using deterministic calculations. Never initiates payments.
+model_tier: default
+can_delegate: false
+limits: {daily_runs: 60, daily_budget_usd: 1.00, monthly_budget_usd: 20.00}
+telegram: {token_env: TELEGRAM_BOT_TOKEN_LEDGER, secret_env: TELEGRAM_WEBHOOK_SECRET_LEDGER}
+hermes_toolsets: []
+tools:
+  - {tool: finance.records, access: read}
+  - {tool: finance.calculate, access: execute}
+  - {tool: reports.budget, access: write}
+  - {tool: memory.agent, access: write}
+outputs: [financial reports, budget recommendations, cost analysis, profitability reports]
+schedules:
+  - {name: ledger_financial_report, cron: "0 19 * * *", prompt: "Produce the financial report: today's AI spend by agent and model, budget burn, notable costs."}
