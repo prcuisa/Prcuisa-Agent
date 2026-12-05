@@ -42,6 +42,15 @@ async def api(migrated_db, monkeypatch, tmp_path):
     for k, v in {"DATABASE_URL": migrated_db, "SUPABASE_JWT_SECRET": SECRET, "REDIS_URL": "redis://localhost:6390/0",
                  "HERMES_HOME_ROOT": str(tmp_path), "WORKER_EMBEDDED": "false"}.items():
         monkeypatch.setenv(k, v)
+    from redis.asyncio import Redis
+    r = Redis.from_url("redis://localhost:6390/0")      # Redis state must not leak between tests
+    try:
+        for k in await r.keys("api:rl:*"):
+            await r.delete(k)
+        await r.delete("prcuisa:scheduler:heartbeat")       # left behind by scheduler tests
+    except Exception:
+        pass
+    await r.aclose()
     from app.main import create_app
     with TestClient(create_app()) as client:
         yield {"c": client, "pool": pool, "org": org}

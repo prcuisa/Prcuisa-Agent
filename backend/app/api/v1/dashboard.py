@@ -139,8 +139,12 @@ async def approvals(request: Request, status: str | None = None, p: Principal = 
 
 @router.get("/workflows")
 async def workflows(request: Request, p: Principal = Depends(get_principal), s: Settings = Depends(get_settings)) -> dict:
+    from app.core import redis as redis_core
+    from app.orchestration.scheduler import scheduler_alive
+    client = redis_core.get_redis()
     return {"schedules": await repo(request).schedules(p.organization_id),
-            "scheduler_running": False,      # schedules are stored but not executed yet (no scheduler service)
+            # true only while a worker's scheduler has ticked recently (Redis heartbeat)
+            "scheduler_running": await scheduler_alive(client),
             "n8n_configured": bool(s.n8n_base_url and s.n8n_webhook_secret)}
 
 
@@ -281,6 +285,44 @@ async def patch_agent(slug: str, body: AgentPatch, request: Request, p: Principa
     await audit(request, p, "agent.update", "success", "agent", slug, {k: str(v) for k, v in changes.items()},
                 agent_id=row["id"])
     return dict(row)
+
+
+class SchedulePatch(BaseModel):
+    enabled: bool | None = None
+    cron_expression: str | None = Field(default=None, min_length=9, max_length=100, pattern=r"^[0-9*/,\- ]+$")
+    max_cost_usd: Decimal | None = Field(default=None, ge=0, le=100)
+
+
+@router.patch("/schedules/{schedule_id}")
+async def patch_schedule(schedule_id: UUID, body: SchedulePatch, request: Request,
+                         p: Principal = Depends(require_writer)) -> dict:
+    from app.orchestration.cron import CronError
+    from app.orchestration.scheduler import validate_cron
+    changes = body.model_dump(exclude_none=True)
+    if not changes:
+        raise HTTPException(422, "nothing to change")
+    pool = request.app.state.pool
+    cur = await pool.fetchrow("SELECT cron_expression, timezone FROM scheduled_jobs WHERE id=$1 AND organization_id=$2",
+                              schedule_id, p.organization_id)
+    if cur is None:
+        raise HTTPException(404, "schedule not found")
+    try:
+        next_run = validate_cron(body.cron_expression or cur["cron_expression"], cur["timezone"])
+    except CronError as exc:
+        raise HTTPException(422, f"invalid schedule: {exc}") from exc
+    # next_run_at is reset; the scheduler sets it to the next matching time on its next tick (no immediate fire).
+    row = await pool.fetchrow(
+        """UPDATE scheduled_jobs SET enabled = COALESCE($3, enabled), cron_expression = COALESCE($4, cron_expression),
+             max_cost_usd = COALESCE($5, max_cost_usd), next_run_at = NULL, last_error = NULL
+           WHERE id = $1 AND organization_id = $2
+           RETURNING id, name, enabled, cron_expression, timezone, max_cost_usd, agent_id""",
+        schedule_id, p.organization_id, body.enabled, body.cron_expression, body.max_cost_usd)
+    await audit(request, p, "schedule.update", "success", "schedule", str(schedule_id),
+                {k: str(v) for k, v in changes.items()}, agent_id=row["agent_id"])
+    out = dict(row)
+    out.pop("agent_id")
+    out["next_run_preview"] = next_run if row["enabled"] else None
+    return out
 
 
 # ================================================================ realtime (server-sent events)

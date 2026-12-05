@@ -149,3 +149,45 @@ Known limitations:
 
 Next: **Phase 6** — security hardening and cost controls: atomic budget reservation, scheduler, sandbox for
 workspace tools, dashboard container, rate limits, backups.
+
+### 2026-12-05 — Phase 6 complete (security + cost controls; cloud credentials still blocked)
+Exit criteria "security test suite green; restore verified": **met** locally (Postgres 16 with the Supabase shim,
+Redis, Docker). Not yet repeated against the real Supabase project (blocked).
+
+| Milestone | Result | Evidence |
+|---|---|---|
+| M6.1 RLS / grant audit | Done | `test_security_db_audit.py`: every table has RLS; grants limited to an explicit SELECT allowlist; every policy tenant-scoped and SELECT-only; SECURITY DEFINER functions pin `search_path`; views are `security_invoker`; generic cross-tenant leak check over every table |
+| M6.2 Permission matrix | Done | `test_security_permissions.py` enumerates **every** route: only health + Telegram webhooks are public; no/bad token 401, non-member 403, viewer/aal1 writes 403, viewer reads 200 (audit 403) |
+| M6.3 Prompt injection | Done | Untrusted text is HTML-escaped inside DATA blocks (cannot open/close/forge blocks); a "fooled" model cannot create approvals, write company memory or message the CEO — each attempt is denied and audited; oversized plans fail |
+| M6.4 Atomic budgets | Done | ADR-013. Reservation under an advisory lock for task/agent/org scopes; 20 concurrent $1 calls against $5 → exactly 5; released after usage is recorded; timed-out Hermes runs keep theirs until expiry |
+| M6.5 Scheduler | Done | ADR-010. Cron parser, optimistic claim + dedupe key (fires once with concurrent workers), missed runs fire once, invalid cron disables the job, job cap bounds the task tree. Dashboard: enable/disable + edit cron (MFA, audited) |
+| M6.6 Rate limits | Done | Per-user Redis token buckets (reads 600/min, writes 30/min) → 429 + `Retry-After`; nginx `limit_req` per IP |
+| M6.7 Backup / restore | Done | `infra/scripts/backup.sh`, `restore.sh` (ADR-014). Round-trip test compares data, RLS, policies, grants and function ACLs; refuses non-empty targets, missing `--yes`, tampered backups |
+| M6.8 Dashboard container | Done | Next standalone image (non-root, read-only rootfs, healthcheck); compose `dashboard` service on the edge network only, no secrets; nginx routes `agents.prcuisa.com`, SSE unbuffered. Full local stack verified through nginx |
+| M6.9 Security headers | Done | CSP, frame-ancestors none, Permissions-Policy, COOP, no `X-Powered-By` (Next); nosniff/Referrer/XFO/HSTS once (nginx). E2E fails on any CSP violation |
+| M6.10 Workspace sandbox | **Deferred** | ADR-012: file/terminal/code tools stay disabled and stripped; tested |
+
+Security findings fixed during this phase:
+1. `anon` could execute the RLS helper functions `is_org_member` / `has_org_role` → revoked (migration 000005).
+2. `anon`/`authenticated` had USAGE on `audit_logs_id_seq` → revoked.
+3. Restoring a dump into a Supabase-style database re-granted `ALL` on every table to `anon`/`authenticated` via
+   default privileges → `restore.sh` revokes and re-applies the dump's ACLs.
+4. (Phase 5 bug) the dashboard used task statuses that do not exist (`RUNNING`/`WAITING`), so running tasks never
+   appeared on the board or as cancellable → fixed to the database enum, with an E2E fixture.
+
+Total: 213 backend tests passing (47 in the Phase 6 security/cost/scheduler/backup suites), ruff clean.
+11 Playwright tests passing against the standalone server the container runs. Typecheck, lint, `next build`
+clean. Backend and dashboard images built; the stack ran under Compose (api, worker, dashboard, redis, db, nginx).
+
+Blocked: everything that needs real credentials — Anthropic key, Telegram tokens + CEO ID, Supabase project (to
+repeat the audit and a restore there), n8n, VPS.
+
+Known limitations:
+- Workspace tools have no sandbox (deferred, ADR-012).
+- CSP keeps `'unsafe-inline'` for scripts (App Router inline payload); no nonces.
+- A budget reservation expires after 20 min; a longer run stops being counted while it runs.
+- The worker container exits (and restarts) until a model key or a bot is configured — by design, logged clearly.
+- Backups must be scheduled on the host (cron/systemd timer) once the VPS exists.
+
+Next: **Phase 7** — deployment to the VPS behind Cloudflare (needs the CEO's explicit authorization), live
+credentials, webhook registration, monitoring and alerting, scheduled backups, n8n integration.

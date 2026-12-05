@@ -26,8 +26,13 @@ class Runtime:
         runnable = self.engine if self.engine is not None and self.engine.can_run else None
         if self.queue is None or (runnable is None and self.telegram is None):
             return None
+        scheduler = None
+        if runnable is not None and settings.scheduler_enabled:
+            from app.orchestration.scheduler import Scheduler
+            scheduler = Scheduler(runnable.repo.pool, runnable, redis=self.queue.redis)
         return Worker(self.queue, engine=runnable, telegram=self.telegram, concurrency=settings.worker_concurrency,
-                      sweep_interval_s=settings.worker_sweep_interval_s, reclaim_idle_s=settings.worker_reclaim_idle_s)
+                      sweep_interval_s=settings.worker_sweep_interval_s, reclaim_idle_s=settings.worker_reclaim_idle_s,
+                      scheduler=scheduler, schedule_interval_s=settings.scheduler_interval_s)
 
 
 async def bootstrap(settings: Settings, pool, redis, definitions, services, *, queue: WorkQueue | None = None,

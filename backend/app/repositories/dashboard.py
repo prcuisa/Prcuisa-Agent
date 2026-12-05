@@ -150,7 +150,8 @@ class DashboardRepository:
     async def schedules(self, org: UUID) -> list[dict]:
         return _rows(await self.pool.fetch(
             """SELECT j.id, a.slug AS agent_slug, a.name AS agent_name, j.name, j.cron_expression, j.timezone,
-                 j.prompt_template, j.max_cost_usd, j.enabled, j.last_run_at, j.next_run_at
+                 j.prompt_template, j.max_cost_usd, j.enabled, j.last_run_at, j.next_run_at, j.last_task_id,
+                 j.last_error, j.run_count
                FROM scheduled_jobs j JOIN agents a ON a.id = j.agent_id WHERE j.organization_id = $1
                ORDER BY a.code, j.name""", org))
 

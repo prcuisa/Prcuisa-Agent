@@ -45,11 +45,11 @@ uv run python -m app.cli.telegram_setup --check --record     # store status in a
 # Worker (tasks + Telegram processing); in Compose it is the `worker` service
 uv run python -m app.worker
 
-# Full stack (API + Redis + local Postgres + Nginx on :8080)
+# Full stack (API + worker + Agent Studio + Redis + local Postgres + Nginx on :8080)
 cd ../infra
 export REDIS_PASSWORD=$(openssl rand -hex 16)
 docker compose -f compose.yaml -f compose.local.yaml up -d --build
-curl localhost:8080/health
+curl localhost:8080/health          # API; http://localhost:8080/ is the studio (redirects to /login)
 
 # Dashboard
 cd ../dashboard
@@ -64,3 +64,18 @@ npm run e2e
 
 If you build images behind a TLS-inspecting proxy, pass its CA as a BuildKit secret (never baked into the image):
 `docker build --secret id=extra_ca,src=/path/ca.crt -f backend/Dockerfile .`
+
+## Backup and restore
+
+```bash
+# Backup (from a trusted host with pg_dump/psql 16+). Writes public.dump, auth_users.dump, manifest.tsv, SHA256SUMS.
+BACKUP_DATABASE_URL='postgresql://...:5432/postgres' BACKUP_DIR=/var/backups/prcuisa infra/scripts/backup.sh
+
+# Restore into an EMPTY database only (a fresh Supabase project with the migrations NOT applied, or plain Postgres
+# with supabase/test/00_supabase_auth_shim.sql). Verifies checksums, runs in one transaction, re-applies the
+# original grants, then compares row counts with the manifest.
+RESTORE_DATABASE_URL='postgresql://...' infra/scripts/restore.sh /var/backups/prcuisa/<timestamp> --yes --with-auth-users
+```
+
+The round trip is tested in `backend/tests/test_backup_restore.py`. Restoring into production is a destructive
+operation and needs the CEO's explicit go-ahead.

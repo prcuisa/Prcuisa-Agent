@@ -33,9 +33,10 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: "npx next start -H 127.0.0.1 -p 3100",
+      // The same standalone server the container runs (see Dockerfile); e2e/run.sh copies the static assets.
+      command: "node .next/standalone/server.js",
       url: "http://127.0.0.1:3100/login",
-      env: { API_INTERNAL_URL: "http://127.0.0.1:8100" },
+      env: { API_INTERNAL_URL: "http://127.0.0.1:8100", HOSTNAME: "127.0.0.1", PORT: "3100" },
       timeout: 60_000,
       reuseExistingServer: false,
     },

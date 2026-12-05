@@ -1,8 +1,9 @@
 """User-message templates for each task stage. Everything that did not come from the CEO or from Arthur's own
-instructions (subtask results, memory) is wrapped as DATA, and closing tags inside it are neutralised so content
-cannot break out of its block."""
+instructions (subtask results, memory) is wrapped as DATA and HTML-escaped (<, >, &, quotes), so content can
+neither close its block, open a fake one (e.g. a forged <ceo_request>), nor break out of an attribute."""
 from __future__ import annotations
 
+import html
 from collections.abc import Iterable, Mapping
 
 from app.agents.definitions import AgentDefinition
@@ -12,7 +13,7 @@ from app.orchestration.tasks import Task
 
 
 def _data(s: str) -> str:
-    return s.replace("</", "<\\/")
+    return html.escape(s, quote=True)
 
 
 def memory_block(memories: Iterable[MemoryRecord]) -> str:

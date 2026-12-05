@@ -9,5 +9,7 @@ export E2E_DATABASE_URL="${ADMIN/\/postgres\?//prcuisa_e2e?}"
 # Public values baked into the client bundle: loopback Auth URL and a dummy publishable key.
 NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54400 NEXT_PUBLIC_SUPABASE_ANON_KEY=e2e-dummy-publishable-key-0000000000 \
   NEXT_TELEMETRY_DISABLED=1 npx next build >/dev/null
+rm -rf .next/standalone/.next/static .next/standalone/public
+cp -r .next/static .next/standalone/.next/static && cp -r public .next/standalone/public
 NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54400 NEXT_PUBLIC_SUPABASE_ANON_KEY=e2e-dummy-publishable-key-0000000000 \
   npx playwright test --trace off "$@"

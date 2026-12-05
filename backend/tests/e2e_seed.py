@@ -52,6 +52,9 @@ async def main(admin_dsn: str, name: str) -> None:
     failed, _ = await repo.create(NewTask(organization_id=org, agent_id=a["nova"], title="E2E fixture: failed report",
                                           description="Fixture task that failed."))
     await pool.execute("UPDATE tasks SET status='FAILED', error='fixture failure' WHERE id=$1", failed)
+    running, _ = await repo.create(NewTask(organization_id=org, agent_id=a["athena"], title="E2E fixture: running research",
+                                           description="Fixture task in progress."))
+    await pool.execute("UPDATE tasks SET status='IN_PROGRESS', started_at=now() WHERE id=$1", running)
     await ApprovalService(pool).request(
         organization_id=org, agent=load_definitions(REPO_ROOT / "agents")["echo"], agent_id=a["echo"], task_id=kid,
         action_type="content.publish", summary="E2E fixture: publish post", payload={"details": "fixture"},

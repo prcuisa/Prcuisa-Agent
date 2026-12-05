@@ -8,11 +8,11 @@ import { LoadError, PageHeader, Skeleton } from "@/components/studio/page-parts"
 import { ApiError, apiGet, attempt } from "@/lib/api";
 import { getMe } from "@/lib/me";
 import type { Agent, Overview, Task } from "@/lib/types";
+import { BOARD_COLUMNS } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Tasks" };
 
-const COLUMNS = ["QUEUED", "RUNNING", "WAITING", "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"] as const;
 
 export default function TasksPage({ searchParams }: PageProps<"/tasks">) {
   return (
@@ -43,6 +43,9 @@ async function Board({ searchParams }: { searchParams: Promise<Record<string, st
   const rootsOnly = sp.view !== "all";
   const tasks = await attempt(apiGet<Task[]>(`/tasks${rootsOnly ? "?roots_only=true" : ""}`));
   if (tasks instanceof ApiError) return <LoadError error={tasks} />;
+  // Unused enum values (ASSIGNED, REVIEW) get a column only if a task is actually in them.
+  const extra = [...new Set(tasks.map((t) => t.status))].filter((s) => !(BOARD_COLUMNS as readonly string[]).includes(s));
+  const columns = [...BOARD_COLUMNS, ...extra];
   return (
     <div className="space-y-3">
       <div className="flex gap-1 text-sm" role="tablist" aria-label="Task view">
@@ -51,20 +54,20 @@ async function Board({ searchParams }: { searchParams: Promise<Record<string, st
             className={cn("rounded-md px-2.5 py-1", (v === "all") !== rootsOnly ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60")}>{label}</Link>
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7" data-testid="task-board">
-        {COLUMNS.map((col) => {
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-6" data-testid="task-board">
+        {columns.map((col) => {
           const items = tasks.filter((t) => t.status === col);
           return (
-            <section key={col} aria-label={col.toLowerCase()} className="flex min-h-40 flex-col gap-2 rounded-lg bg-muted/40 p-2">
+            <section key={col} aria-label={col.replaceAll("_", " ").toLowerCase()} className="flex min-h-40 flex-col gap-2 rounded-lg bg-muted/40 p-2">
               <h2 className="flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
-                <span>{col.toLowerCase()}</span><span className="tabular-nums">{items.length}</span>
+                <span>{col.replaceAll("_", " ").toLowerCase()}</span><span className="tabular-nums">{items.length}</span>
               </h2>
               {items.map((t) => (
                 <Link key={t.id} href={`/tasks/${t.id}`} data-testid="task-card"
                   className="block rounded-md border bg-card p-2.5 text-sm shadow-xs hover:border-brand/50 focus-visible:ring-2 focus-visible:ring-ring">
                   <p className="line-clamp-2 font-medium">{t.title}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {t.agent_name ?? "unassigned"} · {t.stage}{t.subtasks ? ` · ${t.subtasks} subtasks` : ""}
+                    {t.agent_name ?? "unassigned"} · {t.status === "IN_PROGRESS" && t.stage === "wait" ? "waiting on subtasks" : t.stage}{t.subtasks ? ` · ${t.subtasks} subtasks` : ""}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">{when(t.created_at)} · {usd(t.cost_spent_usd)}</p>
                   {t.error && <p className="mt-1 line-clamp-2 text-xs text-destructive">{t.error}</p>}

@@ -76,15 +76,36 @@ async def get_principal(request: Request, settings: Settings = Depends(get_setti
     if row is None:
         log.warning("dashboard_access_denied", reason="not a member")
         raise HTTPException(403, "not a member of this organization")
+    await _rate_limit(request, settings, "read", user_id)
     return Principal(user_id=user_id, email=claims.get("email"), organization_id=row["org"], role=row["role"],
                      aal=str(claims.get("aal", "aal1")), expires_at=int(claims["exp"]))
 
 
-async def require_writer(p: Principal = Depends(get_principal), settings: Settings = Depends(get_settings)) -> Principal:
+async def _rate_limit(request: Request, settings: Settings, kind: str, user_id: UUID) -> None:
+    """Per-user token bucket (Redis). 429 with Retry-After when exceeded; open if Redis is unavailable."""
+    per_minute, burst = ((settings.api_write_rate_per_minute, settings.api_write_burst) if kind == "write"
+                         else (settings.api_read_rate_per_minute, settings.api_read_burst))
+    if per_minute <= 0:
+        return
+    from app.core import redis as redis_core
+    from app.telegram.ratelimit import TokenBucketLimiter
+    key = f"_api_limiter_{kind}"
+    limiter = getattr(request.app.state, key, None)
+    if limiter is None:
+        limiter = TokenBucketLimiter(redis_core.get_redis(), per_minute=per_minute, burst=burst, prefix="api:rl")
+        setattr(request.app.state, key, limiter)
+    d = await limiter.hit(kind, str(user_id))
+    if not d.allowed:
+        raise HTTPException(429, "too many requests, slow down", headers={"Retry-After": str(d.retry_after_s)})
+
+
+async def require_writer(request: Request, p: Principal = Depends(get_principal),
+                         settings: Settings = Depends(get_settings)) -> Principal:
     if p.role not in WRITE_ROLES:
         raise HTTPException(403, "your role cannot make changes")
     if settings.require_mfa_for_writes and not p.mfa:
         raise HTTPException(403, "multi-factor authentication required for this action")
+    await _rate_limit(request, settings, "write", p.user_id)
     return p
 
 

@@ -65,7 +65,7 @@ Hardening findings from Phase 2. Each was verified against the installed 0.19.0 
   were no message previews and no key in any Hermes log.
 - Runtime selection: in `auto` mode an agent runs on Hermes only if it has at least one usable toolset. Otherwise it
   runs on `DirectClaudeRuntime`. Today `web` needs a web-search API key, and workspace toolsets (`file`, `terminal`,
-  `code_execution`) stay off until the Phase 6 sandbox exists, so **every agent currently runs on the Direct
+  `code_execution`) stay off (sandbox deferred, ADR-012), so **every agent currently runs on the Direct
   runtime**. Hermes is installed, tested and used as soon as a toolset is enabled. If Hermes fails, the run falls
   back to Direct, and the fallback is audited (`runtime.fallback`).
 - A timed-out Hermes thread cannot be killed. It finishes in the background, bounded by `max_iterations`, and the
@@ -244,10 +244,66 @@ Supabase JWT.
   verified without a cloud project, and the backend already knows the caller's organization.
 
 ## ADR-010 — Scheduling inside the backend (APScheduler-free, DB-driven)
-**Accepted.** `scheduled_jobs` rows (cron expression, `Asia/Jakarta`, agent, prompt template, budget cap,
-enabled flag) are read by a scheduler loop with a Postgres advisory lock so only one instance fires.
-Schedules are editable from the dashboard. Jobs do not run if the agent's daily budget is exhausted.
+**Accepted. Implemented in Phase 6** (`app/orchestration/cron.py`, `app/orchestration/scheduler.py`).
+
+- **Where it runs:** inside the worker's maintenance loop (`SCHEDULER_INTERVAL_S`, default 30 s), only when the
+  task engine can run. It writes a Redis heartbeat; the Workflows page shows "not running" without one.
+- **Cron:** our own 5-field parser (no new dependency). Day-of-month and day-of-week use classic OR semantics.
+  Times are evaluated in the job's timezone (`Asia/Jakarta`); non-existent local times (DST gaps) are skipped.
+- **Exactly once per slot:** instead of an advisory lock, each due job is claimed with
+  `UPDATE ... SET next_run_at = <next> WHERE id = $1 AND next_run_at = <old>`. Only one worker wins; the task is
+  submitted with `dedupe_key = sched:<job>:<slot>`, so even a retry after a crash cannot create a second task.
+- **Missed runs** (worker down) fire once, not once per missed slot. A newly enabled job waits for its next slot.
+- **Budget:** a scheduled task is an ordinary task, so the agent/org budget reservation (ADR-013) applies. The
+  job's `max_cost_usd` becomes the task tree's cost limit (it can only lower `TASK_TREE_COST_LIMIT_USD`).
+- **Invalid cron** disables the job and records `last_error`. `PATCH /api/v1/schedules/{id}` (owner/admin + MFA,
+  audited) enables/disables and edits the cron, validating it first.
 
 ## ADR-011 — Production deploy is never automatic
 **Accepted.** Deployment scripts exist, but `deploy.sh production` refuses to run without an explicit
 confirmation flag, and agents (Atlas, Orbit) can only *request* a deployment through the approval engine.
+
+## ADR-012 — Workspace tools (file/terminal/code execution) stay disabled; sandbox deferred
+**Accepted (Phase 6).** Hermes' `file`, `terminal` and `code_execution` toolsets would run inside the API/worker
+container, next to the database credentials and the model key. A safe sandbox needs a separate, network-less,
+resource-limited runner (for example a gVisor/Firecracker container per run) with its own approval flow, and it
+cannot be meaningfully verified before the VPS exists. Until then:
+- `HERMES_ALLOW_WORKSPACE_TOOLS=false` (default), and `effective_toolsets()` strips the three toolsets even if an
+  agent declares them. Only Atlas declares them. A test asserts that no other agent does and that they are stripped.
+- No agent gets a shell. Revisit when an agent has a concrete task that needs one.
+
+## ADR-013 — Atomic budget reservations
+**Accepted (Phase 6).** Every model call (router) and every Hermes run first **reserves** its worst-case cost in
+`budget_reservations`, inside one transaction holding a per-organization advisory lock
+(`pg_advisory_xact_lock(hashtextextended('budget:' || org, 0))`). The check sums recorded usage **plus live
+reservations** for the task, the agent (day and month) and the organization (day and month). If any limit
+would be exceeded, nothing is reserved and the call is refused. The reservation is released after the actual
+usage is recorded.
+- Reservations expire (`reservation_ttl_s`, 20 min) so a crashed process cannot hold budget forever.
+- A Hermes run that times out keeps its reservation until it expires, because its thread cannot be killed and may
+  still spend.
+- Test: 20 concurrent reservations against a $5 limit with $1 each succeed exactly 5 times.
+- `budget_reservations` is backend-only: RLS on, no grants to `anon`/`authenticated`.
+
+## ADR-014 — Backups and restore
+**Accepted (Phase 6).** Supabase's own daily backups are the first line. `infra/scripts/backup.sh` adds an
+independent, portable copy: `pg_dump -Fc` of the `public` schema, a data-only dump of `auth.users` (so
+memberships keep their user ids), a row-count manifest and SHA-256 checksums (optionally GPG-encrypted), with
+retention. `infra/scripts/restore.sh` restores into an **empty** database only, requires `--yes`, verifies the
+checksums, and runs in one transaction.
+
+Finding fixed during the restore test: Supabase-style default privileges re-grant `ALL` on every restored table
+to `anon`/`authenticated`. The restore therefore revokes all API-role privileges and then re-applies exactly the
+ACLs recorded in the dump. The test compares data, RLS flags, policies, grants and function ACLs with the source.
+
+## ADR-015 — Rate limits and security headers
+**Accepted (Phase 6).**
+- **API:** per-user token buckets in Redis: reads 600/min (burst 120), writes 30/min (burst 10). Exceeding them
+  answers 429 with `Retry-After`. Telegram keeps its own per-chat limit. Nginx adds per-IP `limit_req` in front.
+- **Dashboard headers** (`next.config.ts`): CSP with `default-src 'self'`, `connect-src` limited to this app and
+  the Supabase origin, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
+  no `unsafe-eval` in production; plus `Permissions-Policy`, COOP, and no `X-Powered-By`. `script-src` keeps
+  `'unsafe-inline'` because the App Router streams inline scripts and nonces would make every page dynamic.
+  The E2E suite fails on any CSP violation.
+- **Nginx** is the single source of `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; upstream copies are
+  hidden so headers are not duplicated. `/api/events` (SSE) is proxied without buffering.

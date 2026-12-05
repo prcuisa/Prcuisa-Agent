@@ -229,3 +229,43 @@ async def test_conversation_content_stays_out_of_logs(tmp_path, egress, caplog):
     for path in (tmp_path / "hermes").rglob("*.log"):
         assert secret_phrase not in path.read_text(errors="ignore"), path
     assert egress == []
+
+
+# ---------------------------------------------------------------- Phase 6: reservations around Hermes runs
+def _fake_factory(sleep_s: float):
+    import time as _t
+
+    class Agent:
+        session_input_tokens = 100
+        session_output_tokens = 10
+
+        def __init__(self, **kw):
+            pass
+
+        def run_conversation(self, **kw):
+            _t.sleep(sleep_s)
+            return {"final_response": "done", "completed": True}
+
+    return lambda: (Agent, lambda home: None, lambda token: None)
+
+
+def _adapter_with(tmp_path, factory, timeout):
+    usage = InMemoryUsageStore()
+    return HermesRuntimeAdapter(
+        api_key="sk-ant-test-fake", base_url="http://127.0.0.1:9", home_root=tmp_path / "hermes", tier_models=TIERS,
+        prices=PriceBook.from_settings(None), usage=usage,
+        budget=BudgetGuard(usage, org_daily_usd=Decimal(20), org_monthly_usd=Decimal(400), tz="Asia/Jakarta"),
+        max_iterations=3, run_timeout_s=timeout, factory=factory), usage
+
+
+async def test_hermes_releases_reservation_after_a_finished_run(tmp_path):
+    a, usage = _adapter_with(tmp_path, _fake_factory(0), timeout=10)
+    res = await a.run(AgentRunRequest(ctx=CallContext(organization_id=ORG), agent=profile(), user_message="hi"))
+    assert res.completed and usage.reservations == {} and len(usage.records) == 1
+
+
+async def test_hermes_keeps_reservation_when_the_run_times_out(tmp_path):
+    a, usage = _adapter_with(tmp_path, _fake_factory(1.0), timeout=0.2)
+    res = await a.run(AgentRunRequest(ctx=CallContext(organization_id=ORG), agent=profile(), user_message="hi"))
+    assert not res.completed and "exceeded" in res.error
+    assert len(usage.reservations) == 1   # the thread may still be spending; the hold expires on its own

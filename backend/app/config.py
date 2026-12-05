@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     worker_concurrency: int = Field(default=4, ge=1, le=64)
     worker_sweep_interval_s: float = Field(default=5.0, ge=0.5, le=300)
     worker_reclaim_idle_s: float = Field(default=1200.0, ge=30, le=86400)
+    # Dashboard API rate limits per user (token bucket in Redis; 0 disables). A dashboard page makes ~3-5 reads.
+    api_read_rate_per_minute: int = Field(default=600, ge=0, le=100_000)
+    api_read_burst: int = Field(default=120, ge=1, le=10_000)
+    api_write_rate_per_minute: int = Field(default=30, ge=0, le=10_000)
+    api_write_burst: int = Field(default=10, ge=1, le=1_000)
+    # Scheduler (ADR-010): fires enabled scheduled_jobs from the worker. Jobs themselves are disabled by default.
+    scheduler_enabled: bool = True
+    scheduler_interval_s: float = Field(default=30.0, ge=5, le=3600)
     task_tree_cost_limit_usd: float = Field(default=2.0, ge=0.01, le=1000)   # per CEO request, all subtasks
     task_subtask_cost_limit_usd: float = Field(default=0.75, ge=0.01, le=1000)
     task_max_tree_tasks: int = Field(default=20, ge=2, le=200)

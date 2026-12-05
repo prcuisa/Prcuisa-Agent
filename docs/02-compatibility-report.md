@@ -35,13 +35,12 @@ AIAgent` succeeds.
    the constructor arguments we use, so an upgrade fails loudly in CI rather than in production.
 2. Hermes' `anthropic==0.87.0` pin holds the SDK back. Newer API features (beyond plain Messages) are not used.
 3. Hermes `terminal`/`code_execution` toolsets run real commands. Only Atlas may declare them, and they stay
-   **disabled** (`HERMES_ALLOW_WORKSPACE_TOOLS=false`) until the Phase 6 sandbox exists. Pixel's toolsets were removed.
+   **disabled** (`HERMES_ALLOW_WORKSPACE_TOOLS=false`). The sandbox is deferred (ADR-012). Pixel's toolsets were removed.
 4. Hermes defaults that are unsafe for a server, each overridden and tested (ADR-002): all tools when
    `enabled_toolsets=None`, auto-approved dangerous commands, OpenRouter/Nous auxiliary calls, request dumps on disk,
    and conversation previews in a process-wide log.
-5. Budget checks are not atomic across concurrent runs. Two runs that start together can each pass the check and
-   overshoot by at most one worst-case reservation each. The task-tree cost limit added in Phase 4 bounds this per
-   request. An atomic reservation is still open and is tracked for Phase 6 (cost controls).
+5. ~~Budget checks are not atomic across concurrent runs.~~ Resolved in Phase 6: atomic reservations (ADR-013).
+   Remaining edge: a reservation expires after 20 min, so a run longer than that is no longer counted while it runs.
 6. The Anthropic SDK 0.87 beta response type lacks `stop_details`, so the refusal category is read from `model_extra`.
 7. Telegram updates go through the Redis worker. Delivery is at least once, and an update that has already been
    processed is skipped. If one turn runs longer than `WORKER_RECLAIM_IDLE_S` (20 min by default), a second worker
@@ -53,3 +52,6 @@ AIAgent` succeeds.
 8. Nginx does not restrict `/telegram/webhook/` to Telegram's IP ranges (149.154.160.0/20, 91.108.4.0/22). Behind
    Cloudflare that is only reliable once real client IPs are restored. The per-bot secret is the control that
    matters; IP filtering can be added in Phase 7.
+11. Restoring a dump into a Supabase project re-grants `ALL` on every table to `anon`/`authenticated` through
+   default privileges. `restore.sh` revokes and re-applies the dump's ACLs (ADR-014); never restore with plain
+   `pg_restore` into a Supabase database.

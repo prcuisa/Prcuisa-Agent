@@ -78,15 +78,18 @@ class TaskEngine:
 
     # ================================================================ entry points
     async def submit(self, request: str, *, origin: dict | None = None, dedupe_key: str | None = None,
-                     agent_slug: str | None = None, title: str | None = None) -> tuple[UUID, bool]:
-        """A new request from the CEO. Goes to the coordinator (Arthur) unless an agent is named."""
+                     agent_slug: str | None = None, title: str | None = None,
+                     cost_limit_usd: Decimal | None = None) -> tuple[UUID, bool]:
+        """A new request from the CEO. Goes to the coordinator (Arthur) unless an agent is named.
+        ``cost_limit_usd`` can only lower the configured tree cost limit, never raise it."""
         slug = agent_slug or self.cfg.coordinator_slug
         d = self._defs[slug]
         task_id, created = await self.repo.create(NewTask(
             organization_id=self.organization_id, agent_id=self._agent_ids[slug],
             title=title or _title_from(request), description=request,
             stage="plan" if d.can_delegate else "execute", origin=origin or {},
-            cost_limit_usd=self.cfg.tree_cost_limit_usd, dedupe_key=dedupe_key))
+            cost_limit_usd=min(self.cfg.tree_cost_limit_usd, cost_limit_usd)
+            if cost_limit_usd is not None else self.cfg.tree_cost_limit_usd, dedupe_key=dedupe_key))
         if created:
             await self._audit.write(AuditEvent(organization_id=self.organization_id, actor_type="user",
                                                action="task.create", result="success", target_type="task",

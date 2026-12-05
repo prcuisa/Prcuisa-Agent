@@ -52,6 +52,26 @@ services:
     cpus: 1.5
     pids_limit: 256
 
+  dashboard:
+    <<: *hardening
+    image: prcuisa/dashboard:${PRCUISA_VERSION:-dev}
+    build:
+      context: ../dashboard
+      args:   # public values only: inlined into the browser bundle at build time
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    # No env_file: the dashboard holds no secrets. It calls the API with the signed-in user's own token.
+    environment:
+      API_INTERNAL_URL: http://api:8000
+    read_only: true
+    tmpfs: [/tmp, "/app/.next/cache:uid=10001,gid=10001"]
+    networks: [edge]                # needs Supabase Auth (internet) and the api; never the data network
+    depends_on:
+      api: {condition: service_started}
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+
   redis:
     <<: *hardening
     image: redis:7.4.7-alpine@sha256:02f2cc4882f8bf87c79a220ac958f58c700bdec0dfb9b9ea61b62fb0e8f1bfcf
@@ -78,9 +98,10 @@ services:
     volumes:
       - ./nginx/${NGINX_CONF:-prod.conf}:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/common.conf:/etc/nginx/snippets/common.conf:ro
+      - ./nginx/sse.conf:/etc/nginx/snippets/sse.conf:ro
       - ${TLS_CERT_DIR:-./certs}:/etc/nginx/certs:ro
     networks: [edge]
-    depends_on: [api]
+    depends_on: [api, dashboard]
     mem_limit: 128m
 
 networks:

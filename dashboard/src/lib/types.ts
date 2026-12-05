@@ -35,6 +35,7 @@ export type AgentDetail = Agent & {
 export type Schedule = {
   id: string; agent_slug: string; agent_name: string; name: string; cron_expression: string; timezone: string;
   prompt_template: string; max_cost_usd: Money | null; enabled: boolean; last_run_at: string | null; next_run_at: string | null;
+  last_task_id: string | null; last_error: string | null; run_count: number;
 };
 
 export type Session = {

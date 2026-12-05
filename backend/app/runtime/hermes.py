@@ -79,6 +79,13 @@ def _default_factory() -> tuple[Callable[..., Any], Callable[[Any], Any], Callab
     return AIAgent, set_hermes_home_override, reset_hermes_home_override
 
 
+
+class _StillRunning(Exception):
+    """Internal: a timed-out Hermes run whose thread is still going; carries the result to return."""
+    def __init__(self, result):
+        super().__init__("hermes run still running")
+        self.result = result
+
 class HermesRuntimeAdapter:
     name = "hermes"
 
@@ -136,8 +143,21 @@ class HermesRuntimeAdapter:
         a = req.agent
         model_id = a.model_id_override or self._tier_models[a.tier]
         self._prices.get(model_id)
-        await self._budget.check(organization_id=req.ctx.organization_id, reserve_usd=self._reserve,
-                                 agent_id=req.ctx.agent_id, agent_budget=a.budget, task_id=req.ctx.task_id)
+        reservation = await self._budget.reserve(organization_id=req.ctx.organization_id, reserve_usd=self._reserve,
+                                                 agent_id=req.ctx.agent_id, agent_budget=a.budget,
+                                                 task_id=req.ctx.task_id)
+        hold = False
+        try:
+            return await self._run_reserved(req, a, model_id, agent_cls, set_home, reset_home)
+        except _StillRunning as exc:
+            # The thread cannot be killed and may keep spending: keep the reservation until it expires.
+            hold = True
+            return exc.result
+        finally:
+            if not hold:
+                await self._budget.release(reservation)
+
+    async def _run_reserved(self, req, a, model_id, agent_cls, set_home, reset_home) -> AgentRunResult:
         home = self.prepare_home(a.slug)
         toolsets = self.effective_toolsets(a.hermes_toolsets)
         session_id = str(req.ctx.run_id or req.ctx.task_id or req.ctx.request_id or a.slug)
@@ -173,9 +193,9 @@ class HermesRuntimeAdapter:
             # The worker thread cannot be killed; it finishes in the background bounded by max_iterations.
             dur = int((time.perf_counter() - start) * 1000)
             await self._record(req, model_id, a.tier, Usage(), Decimal(0), dur, False, "timeout")
-            return AgentRunResult(text="", runtime=self.name, model_id=model_id, usage=Usage(),
-                                  cost_usd=Decimal(0), duration_ms=dur, completed=False,
-                                  error=f"Hermes run exceeded {self._timeout:.0f}s")
+            raise _StillRunning(AgentRunResult(text="", runtime=self.name, model_id=model_id, usage=Usage(),
+                                               cost_usd=Decimal(0), duration_ms=dur, completed=False,
+                                               error=f"Hermes run exceeded {self._timeout:.0f}s")) from None
         dur = int((time.perf_counter() - start) * 1000)
         failed = bool(result.get("failed")) or not result.get("completed", False)
         error = result.get("error")

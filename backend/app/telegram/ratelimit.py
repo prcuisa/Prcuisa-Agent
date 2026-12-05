@@ -1,4 +1,4 @@
-"""Per-user, per-bot token bucket in Redis (atomic Lua script)."""
+"""Token bucket in Redis (atomic Lua script). Used per user per bot (Telegram) and per user per kind (API)."""
 from __future__ import annotations
 
 import time
@@ -45,14 +45,14 @@ class TokenBucketLimiter:
         self._redis, self._rate, self._cap, self._prefix = redis, per_minute / 60.0, burst, prefix
         self._script = redis.register_script(_LUA) if redis is not None else None
 
-    async def hit(self, bot: str, user_id: int) -> RateDecision:
+    async def hit(self, scope: str, subject: int | str) -> RateDecision:
         if self._script is None:
             return RateDecision(True)
         try:
-            allowed, wait = await self._script(keys=[f"{self._prefix}:{bot}:{user_id}"],
+            allowed, wait = await self._script(keys=[f"{self._prefix}:{scope}:{subject}"],
                                                args=[self._cap, self._rate, time.time(), 1])
         except Exception as exc:
-            # Fail open: only allowlisted users reach this point and model spend is capped by BudgetGuard.
+            # Fail open: callers are already authenticated/allowlisted and model spend is capped by BudgetGuard.
             log.warning("rate_limiter_unavailable", error=type(exc).__name__)
             return RateDecision(True)
         return RateDecision(bool(int(allowed)), max(1, int(float(wait) + 0.999)) if not int(allowed) else 0)

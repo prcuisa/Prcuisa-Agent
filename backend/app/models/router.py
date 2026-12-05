@@ -93,8 +93,9 @@ class ModelRouter:
         for model_id, tier in candidates:
             reserve = self._prices.worst_case(model_id, est_in, req.max_tokens)
             try:
-                await self._budget.check(organization_id=ctx.organization_id, reserve_usd=reserve,
-                                         agent_id=ctx.agent_id, agent_budget=agent_budget, task_id=ctx.task_id)
+                reservation = await self._budget.reserve(organization_id=ctx.organization_id, reserve_usd=reserve,
+                                                         agent_id=ctx.agent_id, agent_budget=agent_budget,
+                                                         task_id=ctx.task_id)
             except BudgetExceeded as exc:
                 await self._audit.write(AuditEvent(
                     organization_id=ctx.organization_id, actor_type="agent" if ctx.agent_id else "system",
@@ -103,41 +104,44 @@ class ModelRouter:
                     detail={"reason": str(exc), "scope": exc.scope, "model": model_id}))
                 raise
 
-            for n in range(self._cfg.max_attempts_per_model):
-                attempts += 1
-                start = time.perf_counter()
-                try:
-                    resp = await self._provider.complete(
-                        model_id=model_id, system=req.system, messages=req.messages,
-                        max_tokens=req.max_tokens, effort=self._cfg.tier_effort.get(tier),
-                        json_schema=req.json_schema)
-                except ProviderError as exc:
-                    dur = int((time.perf_counter() - start) * 1000)
-                    last_error = exc
-                    await self._record(ctx, model_id, tier, Usage(), Decimal(0), dur, False, f"{type(exc).__name__}: {exc}")
-                    if not exc.retryable:
-                        raise ModelCallFailed(f"{model_id}: {exc}", attempts=attempts, last_error=exc) from exc
-                    self._breaker.failure(model_id)
-                    log.warning("model_retryable_error", model=model_id, attempt=n + 1, error=str(exc)[:300])
-                    if not self._breaker.available(model_id) or n == self._cfg.max_attempts_per_model - 1:
-                        break  # move on to the next candidate
-                    await self._sleep(self._backoff(n, exc))
-                    continue
+            try:
+                for n in range(self._cfg.max_attempts_per_model):
+                    attempts += 1
+                    start = time.perf_counter()
+                    try:
+                        resp = await self._provider.complete(
+                            model_id=model_id, system=req.system, messages=req.messages,
+                            max_tokens=req.max_tokens, effort=self._cfg.tier_effort.get(tier),
+                            json_schema=req.json_schema)
+                    except ProviderError as exc:
+                        dur = int((time.perf_counter() - start) * 1000)
+                        last_error = exc
+                        await self._record(ctx, model_id, tier, Usage(), Decimal(0), dur, False, f"{type(exc).__name__}: {exc}")
+                        if not exc.retryable:
+                            raise ModelCallFailed(f"{model_id}: {exc}", attempts=attempts, last_error=exc) from exc
+                        self._breaker.failure(model_id)
+                        log.warning("model_retryable_error", model=model_id, attempt=n + 1, error=str(exc)[:300])
+                        if not self._breaker.available(model_id) or n == self._cfg.max_attempts_per_model - 1:
+                            break  # move on to the next candidate
+                        await self._sleep(self._backoff(n, exc))
+                        continue
 
-                dur = int((time.perf_counter() - start) * 1000)
-                served = resp.model_id or model_id
-                cost = self._prices.cost(served if self._prices.known(served) else model_id, resp.usage)
-                refused = resp.stop_reason == "refusal"
-                await self._record(ctx, served, tier, resp.usage, cost, dur, not refused,
-                                   f"refusal: {resp.refusal_category}" if refused else None)
-                self._breaker.success(model_id)
-                if model_id != primary_model:
-                    warnings.append(f"served by fallback model {model_id} (primary {primary_model} unavailable)")
-                return ModelResult(
-                    text=resp.text, model_id=served, tier=tier, usage=resp.usage, cost_usd=cost, duration_ms=dur,
-                    attempts=attempts, stop_reason=resp.stop_reason, refused=refused,
-                    refusal_category=resp.refusal_category,
-                    fallback_from=primary_model if model_id != primary_model else None, warnings=warnings)
+                    dur = int((time.perf_counter() - start) * 1000)
+                    served = resp.model_id or model_id
+                    cost = self._prices.cost(served if self._prices.known(served) else model_id, resp.usage)
+                    refused = resp.stop_reason == "refusal"
+                    await self._record(ctx, served, tier, resp.usage, cost, dur, not refused,
+                                       f"refusal: {resp.refusal_category}" if refused else None)
+                    self._breaker.success(model_id)
+                    if model_id != primary_model:
+                        warnings.append(f"served by fallback model {model_id} (primary {primary_model} unavailable)")
+                    return ModelResult(
+                        text=resp.text, model_id=served, tier=tier, usage=resp.usage, cost_usd=cost, duration_ms=dur,
+                        attempts=attempts, stop_reason=resp.stop_reason, refused=refused,
+                        refusal_category=resp.refusal_category,
+                        fallback_from=primary_model if model_id != primary_model else None, warnings=warnings)
+            finally:
+                await self._budget.release(reservation)   # after usage is recorded
 
         raise ModelCallFailed(f"all candidate models failed ({', '.join(m for m, _ in candidates)})",
                               attempts=attempts, last_error=last_error)

@@ -45,8 +45,8 @@ export function Skeleton({ className }: { className?: string }) {
 const TONE: Record<string, string> = {
   COMPLETED: "bg-success/12 text-success", APPROVED: "bg-success/12 text-success", succeeded: "bg-success/12 text-success",
   connected: "bg-success/12 text-success", idle: "bg-muted text-muted-foreground",
-  RUNNING: "bg-brand/12 text-brand", busy: "bg-brand/12 text-brand", running: "bg-brand/12 text-brand",
-  QUEUED: "bg-violet/12 text-violet", WAITING: "bg-violet/12 text-violet", PENDING: "bg-warning/12 text-warning",
+  IN_PROGRESS: "bg-brand/12 text-brand", ASSIGNED: "bg-violet/12 text-violet", REVIEW: "bg-violet/12 text-violet", busy: "bg-brand/12 text-brand", running: "bg-brand/12 text-brand",
+  QUEUED: "bg-violet/12 text-violet", PENDING: "bg-warning/12 text-warning",
   BLOCKED: "bg-warning/12 text-warning", paused: "bg-warning/12 text-warning", NEEDS_APPROVAL: "bg-warning/12 text-warning",
   FAILED: "bg-destructive/12 text-destructive", failed: "bg-destructive/12 text-destructive", error: "bg-destructive/12 text-destructive",
   REJECTED: "bg-destructive/12 text-destructive", CANCELLED: "bg-muted text-muted-foreground", EXPIRED: "bg-muted text-muted-foreground",

@@ -27,7 +27,25 @@ test("unauthenticated visitors are sent to sign-in; bad credentials are rejected
   await expect(page.getByText("Sign-in failed. Check your email and password.")).toBeVisible();
 });
 
+test("pages are served with security headers", async ({ request }) => {
+  const res = await request.get("/login");
+  const h = res.headers();
+  const csp = h["content-security-policy"] ?? "";
+  for (const directive of ["default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'"]) {
+    expect(csp).toContain(directive);
+  }
+  expect(csp).not.toContain("unsafe-eval");
+  expect(csp).toContain("connect-src 'self' http://127.0.0.1:54400");
+  expect(h["x-frame-options"]).toBe("DENY");
+  expect(h["x-content-type-options"]).toBe("nosniff");
+  expect(h["referrer-policy"]).toBe("no-referrer");
+  expect(h["x-powered-by"]).toBeUndefined();
+});
+
 test("every section loads real data for the owner", async ({ page }) => {
+  // The CSP must not break the app: any violation shows up as a console error.
+  const violations: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error" && /Content Security Policy/i.test(m.text())) violations.push(m.text()); });
   await login(page, "owner@e2e.test");
   await expect(page.getByTestId("stat-approvals")).toContainText("1");
   await expect(page.getByTestId("stat-agents")).toContainText("10");
@@ -46,7 +64,7 @@ test("every section loads real data for the owner", async ({ page }) => {
   await expect(page.getByTestId("messages")).toContainText("E2E fixture answer");
   await page.goto("/workflows");
   await expect(page.getByTestId("schedules-table").locator("tbody tr")).toHaveCount(11);
-  await expect(page.getByTestId("scheduler-state")).toContainText("not running");
+  await expect(page.getByTestId("scheduler-state")).toContainText("not running");  expect(violations).toEqual([]);
 });
 
 test("employee detail shows the composed prompt and agent limits can be changed (audited)", async ({ page }) => {
@@ -116,6 +134,33 @@ test("retry a failed task, and the board updates live when another session cance
 
   await expect(cancelled.getByTestId("task-card")).toHaveCount(1, { timeout: 15_000 });
   await expect(cancelled).toContainText("E2E fixture: launch plan");
+});
+
+test("tasks in progress are on the board and can be cancelled", async ({ page }) => {
+  await login(page, "owner@e2e.test");
+  await page.goto("/tasks");
+  const col = page.getByRole("region", { name: "in progress" });
+  await expect(col.getByTestId("task-card")).toHaveCount(1);
+  await col.getByRole("link", { name: /E2E fixture: running research/ }).click();
+  await expect(page.getByTestId("task-status")).toContainText("in progress");
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  await page.goto("/");
+  await expect(page.getByTestId("stat-open-tasks")).toContainText("2");   // the retried report (queued) + the task in progress
+});
+
+test("an owner can enable a schedule; the change is validated and audited", async ({ page }) => {
+  await login(page, "owner@e2e.test");
+  await page.goto("/workflows");
+  const row = page.getByTestId("schedules-table").locator("tbody tr").filter({ hasText: "arthur_morning_briefing" });
+  await row.getByLabel("Cron expression").fill("99 * * * *");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(row.getByRole("alert")).toContainText("invalid schedule");
+  await row.getByLabel("Cron expression").fill("0 7 * * *");
+  await row.getByRole("button", { name: "Enable" }).click();
+  await expect(row.getByRole("status")).toContainText("Next run");
+  await expect(row.getByRole("button", { name: "Disable" })).toBeVisible();
+  await page.goto("/settings");
+  await expect(page.getByTestId("audit-table")).toContainText("schedule.update");
 });
 
 test("creating a task is refused clearly while no model provider is configured", async ({ page }) => {

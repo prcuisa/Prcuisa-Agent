@@ -153,8 +153,17 @@ async def test_tasks_cancel_and_approvals_commands(stack):
     await stack["post"](upd(16, "Build the thing"))
     await stack["wait_sent"](9)
     root = (await eng.repo.recent_roots(eng.organization_id, 1))[0]
+    before = len(stack["fake"].sent())
     await stack["post"](upd(17, f"/cancel {root.short_id}"))
-    reply = (await stack["wait_sent"](10))[-1]
+    # Late deliveries from the earlier approval flow may still arrive: look for the /cancel answer itself.
+    reply = ""
+    for _ in range(300):
+        new = [m["text"] for m in stack["fake"].sent()[before:]]
+        hits = [t for t in new if t.startswith("Cancelled") or t == "That task has already finished."]
+        if hits:
+            reply = hits[0]
+            break
+        await asyncio.sleep(0.05)
     status = (await eng.repo.get(root.id)).status
     assert (reply.startswith("Cancelled") and status == "CANCELLED") or (
         reply == "That task has already finished." and status == "COMPLETED")

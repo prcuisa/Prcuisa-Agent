@@ -1,8 +1,9 @@
 "use client";
 import { useActionState, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { OPEN_TASK_STATUSES } from "@/lib/status";
 import {
-  cancelTask, createTask, decideApproval, retryTask, updateAgent, type ActionResult,
+  cancelTask, createTask, decideApproval, retryTask, updateAgent, updateSchedule, type ActionResult,
 } from "@/app/(studio)/actions";
 
 function Feedback({ result }: { result: ActionResult | null }) {
@@ -25,7 +26,7 @@ const WRITE_HINT = "Requires owner/admin role with MFA";
 
 export function TaskActions({ id, status, canWrite }: { id: string; status: string; canWrite: boolean }) {
   const { pending, result, go } = useAction();
-  const open = ["QUEUED", "RUNNING", "WAITING", "BLOCKED"].includes(status);
+  const open = OPEN_TASK_STATUSES.includes(status);
   return (
     <div className="space-y-1">
       <div className="flex gap-2">
@@ -118,5 +119,24 @@ export function NewTaskForm({ agents, canWrite, engineRunning }: { agents: { slu
       </div>
       <Feedback result={result} />
     </form>
+  );
+}
+
+export function ScheduleControls({ id, enabled, cron, canWrite }: { id: string; enabled: boolean; cron: string; canWrite: boolean }) {
+  const { pending, result, go } = useAction();
+  const [expr, setExpr] = useState(cron);
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={expr} onChange={(e) => setExpr(e.target.value)} aria-label="Cron expression" disabled={!canWrite}
+          className="h-7 w-32 rounded-md border bg-background px-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        {expr.trim() !== cron && (
+          <Button size="xs" variant="outline" disabled={!canWrite || pending} onClick={() => go(() => updateSchedule(id, { cron_expression: expr }))}>Save</Button>
+        )}
+        <Button size="xs" variant={enabled ? "outline" : "default"} disabled={!canWrite || pending} title={canWrite ? undefined : WRITE_HINT}
+          onClick={() => go(() => updateSchedule(id, { enabled: !enabled }))}>{enabled ? "Disable" : "Enable"}</Button>
+      </div>
+      <Feedback result={result} />
+    </div>
   );
 }

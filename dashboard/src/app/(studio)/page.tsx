@@ -7,6 +7,7 @@ import { usd } from "@/components/studio/format";
 import { LoadError, Meter, PageHeader, Skeleton, Stat } from "@/components/studio/page-parts";
 import { ApiError, apiGet, attempt, fetchHealth } from "@/lib/api";
 import { getCurrentUser } from "@/lib/dal";
+import { OPEN_TASK_STATUSES } from "@/lib/status";
 import type { Overview } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -25,12 +26,11 @@ export default function OverviewPage() {
   );
 }
 
-const OPEN = ["QUEUED", "RUNNING", "WAITING", "BLOCKED"];
 
 async function Metrics() {
   const o = await attempt(apiGet<Overview>("/overview"));
   if (o instanceof ApiError) return <LoadError error={o} />;
-  const open = OPEN.reduce((n, s) => n + (o.tasks[s] ?? 0), 0);
+  const open = OPEN_TASK_STATUSES.reduce((n, s) => n + (o.tasks[s] ?? 0), 0);
   const agentsTotal = Object.values(o.agents).reduce((a, b) => a + b, 0);
   const today = Number(o.spend_today_usd);
   return (

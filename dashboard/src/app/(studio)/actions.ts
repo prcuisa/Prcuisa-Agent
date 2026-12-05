@@ -60,6 +60,24 @@ export async function updateAgent(
   });
 }
 
+export async function updateSchedule(
+  id: string,
+  change: { enabled?: boolean; cron_expression?: string },
+): Promise<ActionResult> {
+  if (!UUID.test(id)) return { ok: false, error: "Invalid schedule." };
+  if (change.cron_expression !== undefined && !/^[0-9*/,\- ]{9,100}$/.test(change.cron_expression.trim()))
+    return { ok: false, error: "Use 5 cron fields: minute hour day-of-month month day-of-week." };
+  return run(async () => {
+    const r = await apiSend<{ enabled: boolean; next_run_preview: string | null }>("PATCH", `/schedules/${id}`, {
+      ...change,
+      cron_expression: change.cron_expression?.trim(),
+    });
+    return r.enabled && r.next_run_preview
+      ? `Enabled. Next run ${new Date(r.next_run_preview).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" })} WIB.`
+      : r.enabled ? "Saved." : "Disabled.";
+  });
+}
+
 export async function createTask(_: ActionResult | null, form: FormData): Promise<ActionResult> {
   const request = String(form.get("request") ?? "").trim();
   const agent = String(form.get("agent") ?? "").trim();

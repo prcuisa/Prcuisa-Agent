@@ -19,8 +19,10 @@ log = get_logger("worker")
 
 class Worker:
     def __init__(self, queue: WorkQueue, *, engine=None, telegram=None, concurrency: int = 4,
-                 sweep_interval_s: float = 5.0, reclaim_idle_s: float = 900.0, consumer: str | None = None):
-        self.queue, self.engine, self.telegram = queue, engine, telegram
+                 sweep_interval_s: float = 5.0, reclaim_idle_s: float = 900.0, consumer: str | None = None,
+                 scheduler=None, schedule_interval_s: float = 30.0):
+        self.queue, self.engine, self.telegram, self.scheduler = queue, engine, telegram, scheduler
+        self._schedule_interval, self._last_schedule = schedule_interval_s, float("-inf")
         self.consumer = consumer or f"{socket.gethostname()}-{id(self) % 10_000}"
         self._sem = asyncio.Semaphore(concurrency)
         self._sweep_interval, self._reclaim_idle_ms = sweep_interval_s, int(reclaim_idle_s * 1000)
@@ -59,6 +61,15 @@ class Worker:
             stats = await self.engine.sweep()
             if any(stats.values()):
                 log.info("worker_sweep", **stats)
+        loop = asyncio.get_running_loop()
+        if self.scheduler is not None and loop.time() - self._last_schedule >= self._schedule_interval:
+            self._last_schedule = loop.time()
+            try:
+                stats = await self.scheduler.tick()
+                if any(stats.values()):
+                    log.info("scheduler_tick", **stats)
+            except Exception as exc:
+                log.error("scheduler_tick_failed", error=f"{type(exc).__name__}: {str(exc)[:300]}")
         for msg in await self.queue.reclaim(self.consumer, self._reclaim_idle_ms):
             log.warning("message_reclaimed", stream=msg.stream, id=msg.id)
             await self._sem.acquire()
