@@ -37,6 +37,11 @@ uv run python -m app.cli.seed_sql > ../supabase/migrations/20261205000003_seed_a
 uv run python -m app.cli.live_check --yes            # one short call per tier
 uv run python -m app.cli.live_check --yes --hermes   # plus one Hermes turn
 
+# Telegram bots: read-only check, then register webhooks (needs tokens, secrets, PUBLIC_API_BASE_URL):
+uv run python -m app.cli.telegram_setup --check
+uv run python -m app.cli.telegram_setup --register --yes
+uv run python -m app.cli.telegram_setup --check --record     # store status in agent_channels
+
 # Full stack (API + Redis + local Postgres + Nginx on :8080)
 cd ../infra
 export REDIS_PASSWORD=$(openssl rand -hex 16)

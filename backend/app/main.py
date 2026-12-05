@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import health
+from app.api import health, telegram
 from app.config import get_settings
 from app.core import db, redis
 from app.core.logging import configure_logging, get_logger, request_id_var
@@ -29,9 +29,14 @@ async def lifespan(app: FastAPI):
         app.state.services = build_services(settings, pool, app.state.agent_definitions)
     else:
         log.warning("agent_services_disabled", reason="DATABASE_URL and ANTHROPIC_API_KEY are both required")
+    from app.telegram.setup import build_gateway
+    app.state.telegram, app.state.telegram_bots = await build_gateway(
+        settings, pool, redis.get_redis(), app.state.agent_definitions, app.state.services)
     log.info("startup", environment=settings.environment, agents=len(app.state.agent_definitions),
-             agent_services=app.state.services is not None)
+             agent_services=app.state.services is not None, telegram=app.state.telegram is not None)
     yield
+    if app.state.telegram is not None:
+        await app.state.telegram.aclose()
     await db.close_pool()
     await redis.close_redis()
 
@@ -69,6 +74,7 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(health.router)
+    app.include_router(telegram.router)
     return app
 
 

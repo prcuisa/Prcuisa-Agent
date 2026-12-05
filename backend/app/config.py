@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     telegram_ceo_user_id: int | None = None
     telegram_allowed_user_ids: str = ""        # comma-separated extra non-admin users (optional)
     public_api_base_url: str = "https://api.prcuisa.com"
+    organization_slug: str = Field(default="prcuisa", alias="PRCUISA_ORGANIZATION_SLUG")
+    telegram_api_base_url: str = "https://api.telegram.org"
+    telegram_rate_limit_per_minute: int = Field(default=12, ge=1, le=600)   # per user, per bot
+    telegram_rate_limit_burst: int = Field(default=5, ge=1, le=100)
+    telegram_max_body_bytes: int = Field(default=1_000_000, ge=10_000, le=10_000_000)
+    telegram_reply_max_chunks: int = Field(default=8, ge=1, le=50)
+    telegram_send_timeout_s: float = Field(default=15.0, ge=1, le=120)
 
     # Supabase (dashboard auth)
     supabase_url: str | None = None

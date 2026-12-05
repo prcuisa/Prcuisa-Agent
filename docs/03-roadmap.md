@@ -65,3 +65,30 @@ Every agent runs on the Direct runtime until a web-search key or the sandbox ena
 
 Next: **Phase 3** — Telegram gateway: 10 webhook routes, secret verification, CEO allowlist, dedupe, rate limits,
 message splitting, commands, and a bot onboarding script.
+
+### 2026-12-05 — Phase 3 complete (live bots blocked on tokens)
+| Milestone | Result | Evidence |
+|---|---|---|
+| M3.1 Webhook security | Done | Per-bot secret checked in constant time (cross-bot secrets rejected), body size limit, 404 for unknown and unconfigured bots, tokens validated and duplicate tokens detected |
+| M3.2 Dedupe | Done | Unique `(agent_id, update_id)` claim. A redelivery is answered 200 and not processed again. `processed_at` tracks completion |
+| M3.3 Access control | Done | CEO and extra allowlist, private chats only, strangers ignored silently and audited, CEO-only `/pause` and `/resume`, audited |
+| M3.4 Rate limiting | Done | Redis token bucket per user per bot (atomic Lua) |
+| M3.5 Replies | Done | UTF-16-aware splitting at natural boundaries, chunk cap, plain text, link previews off, typing indicator |
+| M3.6 Commands + agent turns | Done | `/start /help /status /reset /whoami /pause /resume`. Turns go through `AgentRunner` with per-bot sessions. Clear messages for paused agents, run limits, budgets, model errors and a missing provider |
+| M3.7 Onboarding script | Done | `app.cli.telegram_setup`: read-only `--check` (getMe and getWebhookInfo, identity and webhook checks), `--register --yes`, `--delete-webhook --yes`, `--record` into `agent_channels` |
+
+Total: 121 backend tests passing, ruff clean. Local Docker stack verified through Nginx with a fake bot: bot without
+config 404, wrong secret 401, correct secret 200, redelivery deduplicated, stranger ignored and audited, no token
+or secret in the logs.
+
+Bug found and fixed: the log redaction pattern missed tokens inside Bot API URLs (`bot123:...`, no word boundary
+between "bot" and the digits). The `httpx` logger, which logs those URLs at INFO, is now pinned to WARNING.
+
+Blocked: live bots. Needed: 10 BotFather tokens, 10 webhook secrets, `TELEGRAM_CEO_USER_ID`, and a public HTTPS
+`PUBLIC_API_BASE_URL`, which needs the VPS. Then run `telegram_setup --check`, `--register --yes`, and
+`--check --record`.
+
+Known limitation: background processing is in-process until Phase 4.
+
+Next: **Phase 4** — orchestration: durable Redis Streams worker (taking over Telegram processing), task engine,
+Arthur's delegation, dependencies, retries, cancellation, memory and approvals.

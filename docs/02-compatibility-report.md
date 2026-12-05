@@ -23,7 +23,7 @@ AIAgent` succeeds.
 |---|---|---|---|
 | Hermes 0.19.0 | `run_agent.AIAgent`, `hermes_constants.set_hermes_home_override` | Contract test. Real Hermes turns against a local fake Anthropic server (JSON + SSE): in tests, through the runner with Postgres, and inside the hardened container | Works end to end against the fake server. **Live run blocked: no API key** |
 | Anthropic Messages API | `AsyncAnthropic.beta.messages.create` (server-side fallbacks beta, `output_config.effort`) | Provider tests against the fake server: error mapping, refusals, usage | **Blocked: no API key.** Run `python -m app.cli.live_check --yes --hermes` once a key exists |
-| Telegram Bot API | `setWebhook` (with `secret_token`, `allowed_updates`, `drop_pending_updates`), `getMe`, `getWebhookInfo`, `sendMessage` (4096-char limit), `getFile` | Payload-level tests | **Blocked: no bot tokens** |
+| Telegram Bot API | `setWebhook` (`secret_token`, `allowed_updates=["message"]`, `drop_pending_updates`, `max_connections`), `deleteWebhook`, `getMe`, `getWebhookInfo`, `setMyCommands`, `sendMessage` (plain text, `reply_parameters`, `link_preview_options`), `sendChatAction` | Fake Bot API server: client, gateway and onboarding CLI tests. Webhook path tested through Nginx in the local stack | Works against the fake server. **Live blocked: no bot tokens.** Run `python -m app.cli.telegram_setup --check` once tokens exist |
 | Supabase Postgres | Standard Postgres 15+; RLS; `auth.uid()`; `auth.jwt()` | Local PG16 with auth shim | Cloud project **blocked** |
 | Supabase Auth (MFA/TOTP, `aal` claim) | JWT verification in API (HS256 legacy secret or JWKS) | Unit tests with locally signed JWTs | Cloud **blocked** |
 | Redis 7 | Streams, `SET NX EX`, token bucket via Lua | Local redis-server | OK |
@@ -42,3 +42,8 @@ AIAgent` succeeds.
 5. Budget checks are not atomic across concurrent runs. Two runs that start together can each pass the check and
    overshoot by at most one worst-case reservation each. A Postgres advisory-lock reservation is planned for Phase 4.
 6. The Anthropic SDK 0.87 beta response type lacks `stop_details`, so the refusal category is read from `model_extra`.
+7. Telegram background processing is in-process until Phase 4. An update in flight during a restart is lost, but it
+   stays visible as unprocessed.
+8. Nginx does not restrict `/telegram/webhook/` to Telegram's IP ranges (149.154.160.0/20, 91.108.4.0/22). Behind
+   Cloudflare that is only reliable once real client IPs are restored. The per-bot secret is the control that
+   matters; IP filtering can be added in Phase 7.

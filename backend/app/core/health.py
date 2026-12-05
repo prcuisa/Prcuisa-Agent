@@ -81,9 +81,21 @@ def check_model_router(services) -> ComponentHealth:
     return ComponentHealth("model_router", "ok", detail="all model circuits closed")
 
 
-async def full_report(settings: Settings, services=None) -> dict:
+def check_telegram(gateway, statuses) -> ComponentHealth:
+    """Configuration only (no calls to Telegram here; `python -m app.cli.telegram_setup --check` does that)."""
+    statuses = statuses or []
+    configured = sum(s.state == "configured" for s in statuses)
+    problems = sorted(f"{s.slug}:{s.state}" for s in statuses if s.state not in ("configured", "missing_token"))
+    detail = f"{configured}/{len(statuses)} bots configured" + (f"; problems: {', '.join(problems)}" if problems else "")
+    if gateway is None:
+        return ComponentHealth("telegram", "not_configured", detail=detail)
+    return ComponentHealth("telegram", "degraded" if problems else "ok", detail=detail)
+
+
+async def full_report(settings: Settings, services=None, telegram=None, telegram_bots=None) -> dict:
     db, rd = await asyncio.gather(check_database(), check_redis())
-    components = [db, rd, check_model_provider(settings), check_model_router(services), check_hermes()]
+    components = [db, rd, check_model_provider(settings), check_model_router(services), check_hermes(),
+                  check_telegram(telegram, telegram_bots)]
     critical = {"database", "redis"}
     if any(c.status == "down" for c in components if c.name in critical):
         overall: Status = "down"

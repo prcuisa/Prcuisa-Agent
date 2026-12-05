@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from contextvars import ContextVar
 
@@ -24,16 +25,28 @@ def _add_context(_, __, event_dict: dict) -> dict:
     return event_dict
 
 
+# Telegram bot tokens appear inside API URLs (https://api.telegram.org/bot<token>/method).
+_BOT_TOKEN_RE = re.compile(r"(?<!\d)\d{5,15}:[A-Za-z0-9_-]{30,}")
+_ANTHROPIC_KEY_RE = re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}")
+
+
+def redact_text(value: str) -> str:
+    return _ANTHROPIC_KEY_RE.sub("[REDACTED]", _BOT_TOKEN_RE.sub("[REDACTED]", value))
+
+
 def _redact(_, __, event_dict: dict) -> dict:
     for key in list(event_dict):
         if any(s in key.lower() for s in _SENSITIVE_KEYS):
             event_dict[key] = "[REDACTED]"
+        elif isinstance(event_dict[key], str):
+            event_dict[key] = redact_text(event_dict[key])
     return event_dict
 
 
 # Third-party loggers that write prompts / conversation content (full request bodies at DEBUG, turn
 # previews at INFO). Pinned to WARNING regardless of LOG_LEVEL so user content never reaches logs.
-CONTENT_LOGGERS = ("anthropic", "httpcore", "agent", "run_agent", "tools", "model_tools", "hermes_cli",
+# httpx logs full request URLs at INFO, and Telegram URLs contain the bot token.
+CONTENT_LOGGERS = ("anthropic", "httpx", "httpcore", "agent", "run_agent", "tools", "model_tools", "hermes_cli",
                    "hermes_logging", "gateway", "providers", "plugins", "toolsets", "cron", "acp_adapter")
 
 

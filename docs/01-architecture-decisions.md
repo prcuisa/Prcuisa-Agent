@@ -97,12 +97,45 @@ This is a CEO cost decision; the values live only in `.env` and `system_settings
 `cache_read_input_tokens`, typed exceptions). Upgrading is gated on a Hermes release that supports the newer SDK.
 
 ## ADR-005 — Telegram: one FastAPI gateway, ten webhook routes, no polling
-**Accepted.** `POST /telegram/webhook/{agent_slug}`; each bot is registered with its own `secret_token`, verified
-in constant time against `X-Telegram-Bot-Api-Secret-Token`. Idempotency via a unique `(agent_id, update_id)` row
-plus a Redis `SET NX` fast path. The webhook only validates, stores and enqueues, then returns 200 within
-milliseconds; workers do the slow work and reply through the Bot API (`sendMessage`, 4096-char split).
-We call the Bot API with `httpx` directly instead of `python-telegram-bot`, which keeps dependencies small and
-the behaviour explicit and testable.
+**Accepted. Implemented in Phase 3.** `POST /telegram/webhook/{agent_slug}`. Each bot is registered with its own
+`secret_token`, and that token is checked in constant time against `X-Telegram-Bot-Api-Secret-Token`. One bot's
+secret is never accepted on another bot's route. We call the Bot API with `httpx` directly instead of using
+`python-telegram-bot`, which keeps dependencies small and the behaviour explicit and testable.
+
+Fast path, done before replying to Telegram:
+1. An unknown or unconfigured bot gets 404, the same as any missing route.
+2. A wrong secret gets 401.
+3. A body over 1 MB gets 413.
+4. The update is parsed. A malformed update from an authenticated sender gets 200 with `ignored`, so Telegram does
+   not keep redelivering it.
+5. The update is claimed by inserting a row with the unique key `(agent_id, update_id)`. A redelivery gets
+   200 with `duplicate`.
+6. The handler returns 200 and processing continues in the background.
+
+Processing:
+- Only private chats with a human sender are handled. Groups, bots, edited messages and non-text updates are
+  ignored.
+- Allowlist: `TELEGRAM_CEO_USER_ID` plus `TELEGRAM_ALLOWED_USER_IDS`. Other users are ignored **silently** and the
+  attempt is audited (`telegram.message`, `denied`).
+- Rate limit: a per-user, per-bot token bucket in Redis, using an atomic Lua script. If Redis is unavailable the
+  limiter lets messages through. Only allowlisted users reach it, and `BudgetGuard` still caps spend.
+- Commands: `/start`, `/help`, `/status`, `/reset`, `/whoami`, `/pause`, `/resume`. Pause and resume are CEO-only
+  and audited. `/reset` archives the session key, so the history is kept but the next message starts a new
+  conversation.
+- Everything else is an agent turn through `AgentRunner`, in that bot's own session keyed by agent and chat.
+  Paused agents, run limits, exhausted budgets and model failures each produce a clear reply with a reference ID.
+- Replies are plain text (no `parse_mode`) with link previews disabled. They are split at paragraph, line,
+  sentence or word boundaries to fit Telegram's 4096 UTF-16 code-unit limit, capped at 8 messages.
+- `processed_at` is set once handling finishes. A failure leaves it NULL, so stuck updates stay visible.
+- Turns for the same bot and chat run one at a time behind a lock.
+
+**Phase 3 limitation:** background processing is an in-process asyncio task. If the API restarts mid-turn, that
+update is lost; it stays in `telegram_updates` with `processed_at IS NULL`. The Phase 4 Redis Streams worker
+replaces this with a durable queue and retries.
+
+Bot tokens appear in Bot API URLs. Three things keep them out of logs: the `httpx` logger is pinned to WARNING,
+log values are scanned for token-shaped strings, and client errors never include the URL. A check in the
+container confirmed that neither the token nor the secret appeared in the logs.
 
 ## ADR-006 — Task engine on Postgres (source of truth) + Redis (queue)
 **Accepted.** Task state lives in Postgres (`tasks`, `task_events`). Redis Streams with consumer groups carry

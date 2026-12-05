@@ -6,8 +6,8 @@ Nothing below exists yet. Put values only in the server's `.env` (never in Git, 
 |---|---|---|---|---|
 | 1 | `ANTHROPIC_API_KEY` | All agent inference (production) | Claude Console → API keys. Use a **separate workspace** with a spend limit for PRCUISA | Live inference, Hermes live run, E2E with real model |
 | 2 | `TELEGRAM_BOT_TOKEN_ARTHUR` … `TELEGRAM_BOT_TOKEN_LEDGER` (10) | Ten bots | @BotFather → `/newbot`, one per agent | Phase 3 live tests |
-| 3 | `TELEGRAM_WEBHOOK_SECRET_<AGENT>` (10) | Webhook verification | Generate: `openssl rand -hex 32` (1-256 chars, `A-Za-z0-9_-`) | Webhook registration |
-| 4 | `TELEGRAM_CEO_USER_ID` | Allowlist / admin commands | Your numeric Telegram user ID (e.g. from @userinfobot) | Access control in production |
+| 3 | `TELEGRAM_WEBHOOK_SECRET_<AGENT>` (10) | Webhook verification | Generate: `openssl rand -hex 32` (we require 32-256 chars of `A-Za-z0-9_-`) | Webhook registration |
+| 4 | `TELEGRAM_CEO_USER_ID` | Allowlist / admin commands | Your numeric Telegram user ID (from @userinfobot, or send `/whoami` to a bot after setting it temporarily) | Access control in production |
 | 5 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable), `SUPABASE_SERVICE_ROLE_KEY` (secret), `SUPABASE_JWT_SECRET` or JWKS URL, `DATABASE_URL` | DB, Auth, dashboard | Supabase project settings | Cloud DB, dashboard login |
 | 6 | `N8N_BASE_URL`, `N8N_WEBHOOK_SECRET` | Automation | Your n8n instance | n8n integration |
 | 7 | VPS SSH access + Cloudflare API token (DNS edit, zone-scoped) | Deployment | Your VPS provider / Cloudflare | Phase 7 |
