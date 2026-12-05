@@ -55,10 +55,18 @@ async def check_redis() -> ComponentHealth:
 
 
 def check_model_provider(settings: Settings) -> ComponentHealth:
-    # Presence of a key is checked here; a live call is made by the explicit /health/deep endpoint only.
-    if settings.anthropic_api_key is None:
-        return ComponentHealth("model_provider", "not_configured", detail="ANTHROPIC_API_KEY not set")
-    return ComponentHealth("model_provider", "ok", detail="key configured (not live-verified)")
+    # Presence of keys is checked here; a live call is made by the explicit live_check CLI only.
+    from app.models.providers.registry import api_key, configured_model_specs, provider_specs, split_spec
+    try:
+        specs = provider_specs(settings)
+        names = sorted({split_spec(m, specs, settings.default_model_provider)[0] for m in configured_model_specs(settings)})
+        missing = [n for n in names if specs[n].key_env and not api_key(specs[n], settings)]
+    except Exception as exc:
+        return ComponentHealth("model_provider", "down", detail=f"invalid provider configuration: {type(exc).__name__}")
+    if missing:
+        return ComponentHealth("model_provider", "not_configured",
+                               detail=f"no API key for: {', '.join(missing)} (providers in use: {', '.join(names)})")
+    return ComponentHealth("model_provider", "ok", detail=f"{', '.join(names)}: configured (not live-verified)")
 
 
 def check_hermes() -> ComponentHealth:

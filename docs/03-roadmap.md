@@ -240,3 +240,13 @@ lint and build clean. Backend and dashboard images rebuilt; `deploy.sh local` de
 
 Next: the CEO supplies the credentials and authorizes the production deploy. Then follow
 docs/06-production-deployment.md sections 1–9 and run the live verification (section 6).
+
+### 2026-12-05 — Multi-provider models (ADR-018)
+Every tier can now run on any provider, paid or free: native Claude, plus one OpenAI-compatible provider with
+presets for OpenAI, Gemini, Groq, OpenRouter, DeepSeek, Mistral, xAI, Together, Cerebras, Ollama and LM Studio, and
+custom endpoints. Model specs are `provider:model`. Cross-provider fallbacks come from `MODEL_FALLBACKS`. Free and
+local models cost $0, and other paid models need a price. Health, preflight and `live_check` are provider-aware.
+Hermes stays Anthropic-only.
+Verified: provider against a mock transport and once over real HTTP to a local stub server, routing and fallbacks
+across providers, preflight configurations with no Claude key. **Not verified: a live call to any vendor (no
+keys).**

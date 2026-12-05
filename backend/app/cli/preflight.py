@@ -44,10 +44,72 @@ def _https(url: str | None) -> bool:
     return bool(url) and urlparse(url).scheme == "https" and bool(urlparse(url).hostname)
 
 
+def model_checks(s) -> list[Check]:
+    from app.models.pricing import PriceBook
+    from app.models.providers.registry import api_key, configured_model_specs, provider_specs, split_spec
+
+    out: list[Check] = []
+
+    def add(ok: bool, name: str, good: str, bad: str, *, warn: bool = False):
+        out.append(Check("PASS" if ok else ("WARN" if warn else "FAIL"), name, good if ok else bad))
+
+    try:
+        specs = provider_specs(s)
+    except Exception as exc:
+        return [Check("FAIL", "MODEL_PROVIDERS_JSON", f"invalid: {str(exc)[:200]}")]
+    if s.default_model_provider not in specs:
+        return [Check("FAIL", "DEFAULT_MODEL_PROVIDER", f"{s.default_model_provider!r} is not a known provider")]
+    try:
+        prices = PriceBook.from_settings(s.model_pricing_json)
+    except Exception as exc:
+        prices = None
+        out.append(Check("FAIL", "MODEL_PRICING_JSON", f"invalid: {str(exc)[:200]}"))
+
+    labels: dict[str, list[str]] = {}
+    for m, t in zip((s.strong_model_id, s.default_model_id, s.lightweight_model_id), ("strong", "default", "lightweight")):
+        labels.setdefault(m, []).append(t)
+    in_use: dict[str, list[str]] = {}
+    for m in dict.fromkeys(configured_model_specs(s)):
+        name, bare = split_spec(m, specs, s.default_model_provider)
+        in_use.setdefault(name, []).append(m)
+        p = specs[name]
+        free = p.free or bool(p.free_suffix and bare.endswith(p.free_suffix))
+        if prices is not None:
+            priced = prices.known(m) or prices.known(bare) or free
+            add(priced, "/".join(labels.get(m, ["fallback"])) + " model", f"{m}" + (" (free)" if free and not prices.known(m) else ""),
+                f"{m} has no price; set MODEL_PRICING_JSON (use 0 for a free tier)")
+
+    # A Claude key, wherever it is used, must be a Console API key: subscription credentials are not allowed.
+    akey = s.anthropic_api_key.get_secret_value() if s.anthropic_api_key else ""
+    if akey or "anthropic" in in_use:
+        add(akey.startswith("sk-ant-"), "ANTHROPIC_API_KEY", "set (Console API key format)",
+            "missing or not an Anthropic API key (Claude subscription credentials are not allowed)")
+    for name in sorted(in_use):
+        p = specs[name]
+        if p.key_env and name != "anthropic":
+            add(bool(api_key(p, s)), p.key_env, f"set (for {name})", f"not set, but {name} serves {', '.join(in_use[name])}")
+        u = urlparse(p.base_url)
+        if name == "anthropic":
+            add(p.base_url == "https://api.anthropic.com", "Anthropic base URL", "api.anthropic.com",
+                f"is {p.base_url}", warn=True)
+        elif u.scheme == "https" and u.hostname:
+            add(True, f"{name} base URL", u.hostname, "")
+        elif u.scheme == "http" and p.local:
+            loop = u.hostname in ("localhost", "127.0.0.1", "::1")
+            add(not loop, f"{name} base URL", f"{u.hostname} (private network, http)",
+                f"{u.hostname} inside a container is the container itself; use the Compose service name "
+                "or host.docker.internal", warn=True)
+        else:
+            add(False, f"{name} base URL", "", f"{p.base_url}: must be https (http only for a local/private host)")
+    if s.hermes_enabled and "anthropic" not in in_use:
+        out.append(Check("WARN", "Hermes runtime", "no tier uses an Anthropic model, so Hermes is off and every "
+                                                         "agent runs on the direct runtime (no Hermes tools)"))
+    return out
+
+
 def run_checks(env: dict[str, str], *, env_file: Path | None = None, n8n: bool = False) -> list[Check]:
     from app.agents.definitions import load_definitions
     from app.config import Settings
-    from app.models.pricing import PriceBook
     from app.telegram.bots import load_bots
 
     out: list[Check] = []
@@ -81,21 +143,8 @@ def run_checks(env: dict[str, str], *, env_file: Path | None = None, n8n: bool =
     add(len(env.get("REDIS_PASSWORD", "")) >= 32, "REDIS_PASSWORD", "≥ 32 chars",
         "shorter than 32 characters (openssl rand -hex 32)")
 
-    # Model provider
-    key = s.anthropic_api_key.get_secret_value() if s.anthropic_api_key else ""
-    add(key.startswith("sk-ant-"), "ANTHROPIC_API_KEY", "set (Console API key format)",
-        "missing or not an Anthropic API key (Claude subscription credentials are not allowed)")
-    add(s.anthropic_base_url == "https://api.anthropic.com", "Anthropic base URL", "api.anthropic.com",
-        f"is {s.anthropic_base_url}", warn=True)
-    try:
-        prices = PriceBook.from_settings(s.model_pricing_json)
-    except Exception as exc:
-        prices = None
-        out.append(Check("FAIL", "MODEL_PRICING_JSON", f"invalid: {str(exc)[:200]}"))
-    for tier, model in (("default", s.default_model_id), ("lightweight", s.lightweight_model_id),
-                        ("strong", s.strong_model_id)):
-        if prices is not None:
-            add(prices.known(model), f"{tier} model", model, f"{model} has no price; set MODEL_PRICING_JSON")
+    # Model providers (ADR-018)
+    out.extend(model_checks(s))
 
     # Telegram
     add(s.telegram_ceo_user_id is not None, "TELEGRAM_CEO_USER_ID", "set", "not set: every Telegram message is ignored")

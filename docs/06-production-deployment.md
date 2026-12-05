@@ -13,7 +13,7 @@ Internet ─► Cloudflare (proxied DNS, WAF, TLS) ─► VPS :443 (Cloudflare I
                       ├► dashboard:3000   agents.prcuisa.com  Agent Studio (Supabase Auth + MFA)
                       ├► api:8000         status.prcuisa.com  component states only
                       └► n8n:5678         n8n.prcuisa.com     optional profile, behind Cloudflare Access
-             worker ─► Anthropic API, Telegram Bot API, Supabase; redis on an internal-only network
+             worker ─► model providers (Anthropic and/or others, ADR-018), Telegram Bot API, Supabase; redis internal-only
 ```
 
 ## 0. Before you start
@@ -115,8 +115,9 @@ command menu. Then the CEO presses **Start** in each bot (a bot cannot message a
 
 ## 6. Live verification _(unverified)_
 
-1. `docker compose -f infra/compose.yaml exec api python -m app.cli.live_check --yes`: one real Claude call per
-   tier, printing model, tokens, cost and latency (add `--hermes` for one Hermes turn). It costs a few cents.
+1. `docker compose -f infra/compose.yaml exec api python -m app.cli.live_check --yes`: one real call per tier
+   and fallback, each on its own provider, printing model, tokens, cost and latency (add `--hermes` for one Hermes
+   turn, which needs an Anthropic tier). It costs a few cents, or nothing on free and local models.
 2. The critical scenario, for real: the CEO sends Arthur *"Research an AI SaaS opportunity for Indonesian SMEs
    and prepare an MVP proposal."* Expect an acknowledgement, then the final proposal. In the studio, **Tasks**
    shows the tree (Athena → Nova → Ledger + Pixel) and **System Health** shows no open alerts. The audit log

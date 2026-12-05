@@ -32,7 +32,7 @@ Alerts come from the worker's monitor (`ALERT_*` thresholds). Each alert is sent
 
 | Alert key | Meaning | First actions |
 |---|---|---|
-| `model.errors` | Failed Claude calls in 15 min | Studio → Cost Center / `model_usage` rows with `success = false` and their `error`; `dc logs worker \| grep model_`. Check status.anthropic.com, the Console spend limit and key validity. 401 → rotate the key. 429 → lower `WORKER_CONCURRENCY` |
+| `model.errors` | Failed model calls in 15 min | Studio → Cost Center / `model_usage` rows with `success = false`, their `provider` and `error`; `dc logs worker \| grep model_`. Check that provider's status page, spend limit and key. 401 → rotate the key. 429 → lower `WORKER_CONCURRENCY`, or add a `MODEL_FALLBACKS` entry on another provider (free tiers hit rate limits quickly) |
 | `runtime.circuit_open` | The router stopped calling a model after repeated failures | Same as above; the circuit retries by itself |
 | `telegram.delivery` | Bot API sends failing | `dc exec api python -m app.cli.telegram_setup --check`. A revoked token → new token in `.env`, redeploy. The CEO must have pressed Start |
 | `tasks.failed` | Several tasks FAILED in an hour | Studio → Tasks → filter FAILED → read `error`. Retry from the task page when the cause is fixed |
@@ -58,7 +58,7 @@ Postgres and nothing is lost from the queue.
 is unreachable, webhooks cannot be queued (Telegram retries undelivered updates) and the API rate limiter
 cannot count. Restart Redis first: `dc restart redis`.
 
-**Suspected key leak.** Rotate immediately at the source (Claude Console, @BotFather `/revoke`, Supabase, n8n).
+**Suspected key leak.** Rotate immediately at the source (the model provider's console, @BotFather `/revoke`, Supabase, n8n).
 Update `infra/.env`, redeploy, then `telegram_setup --register --yes` for any new bot token. Check `audit_logs`
 and Console usage for misuse.
 

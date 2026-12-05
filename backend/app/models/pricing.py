@@ -49,6 +49,10 @@ class PriceBook:
                                    v.get("long_input"), v.get("long_output"))
         return cls(prices)
 
+    def add_free(self, model_id: str) -> None:
+        """Zero price for a model that costs nothing per token (local inference, provider free variants)."""
+        self._prices.setdefault(model_id, _p(0, 0, 0, 0))
+
     def known(self, model_id: str) -> bool:
         return model_id in self._prices
 

@@ -6,6 +6,14 @@ Ten specialised AI employees, ten Telegram bots, one orchestrator and the **Agen
 > Anthropic key and bot tokens do not exist yet (see `docs/04-credentials-checklist.md`). Production deployment
 > needs the CEO's explicit authorization (`docs/06-production-deployment.md`).
 
+## Model providers
+
+Any provider, paid or free, can serve any tier: Claude (native), OpenAI, Gemini, Groq, OpenRouter (including
+`:free` models), DeepSeek, Mistral, xAI, Together, Cerebras, local Ollama / LM Studio / vLLM, or any
+OpenAI-compatible endpoint. Set `STRONG_MODEL_ID` / `DEFAULT_MODEL_ID` / `LIGHTWEIGHT_MODEL_ID` to
+`provider:model`, add the key, and add a price for paid non-Claude models. See `infra/.env.example` and ADR-018.
+Tool-using Hermes runs need a Claude tier. Other agents use the direct runtime.
+
 ## Layout
 | Path | What |
 |---|---|
@@ -34,8 +42,8 @@ uv run ruff check app tests
 # After editing agents/definitions/*.yaml, regenerate the seed migration (a test enforces this):
 uv run python -m app.cli.seed_sql > ../supabase/migrations/20261205000003_seed_agents.sql
 
-# Live check against the real Claude API (needs ANTHROPIC_API_KEY; spends a few cents; asks nothing else):
-uv run python -m app.cli.live_check --yes            # one short call per tier
+# Live check against the configured model providers (needs their keys; spends a few cents at most):
+uv run python -m app.cli.live_check --yes            # one short call per tier and fallback
 uv run python -m app.cli.live_check --yes --hermes   # plus one Hermes turn
 
 # Telegram bots: read-only check, then register webhooks (needs tokens, secrets, PUBLIC_API_BASE_URL):

@@ -77,7 +77,7 @@ Hardening findings from Phase 2. Each was verified against the installed 0.19.0 
 (`LIGHTWEIGHT_MODEL_ID`, `DEFAULT_MODEL_ID`, `STRONG_MODEL_ID`) and can be overridden per agent in the database.
 Routing inputs: requested tier, agent role, estimated context size, remaining task/agent/day budget, provider
 availability (circuit breaker), retry policy. Every call writes a `model_usage` row (model, tokens, estimated cost,
-duration, error). Prices are configuration, not code.
+duration, error). Prices are configuration, not code. Any provider can serve a tier (ADR-018).
 
 Recommended initial configuration (current Anthropic models, verified against the Claude API reference on
 2026-12-05):
@@ -335,3 +335,32 @@ worker restarts (liveness hash per worker host, `event.*` alerts that auto-resol
   asyncpg statement cache is disabled automatically.
 - n8n runs as an optional Compose profile (pinned 3.4.4 by digest), receives no application secrets, and sits
   behind Cloudflare Access in addition to its own login.
+
+## ADR-018 — Any model provider, paid or free, behind the same router
+**Accepted.** The router (ADR-003) now resolves *model specs*: `provider:model` (`groq:llama-3.3-70b-versatile`,
+`ollama:qwen3:8b`, `openrouter:<model>:free`) or a bare id of `DEFAULT_MODEL_PROVIDER`, so existing Claude-only
+configurations are unchanged. Only a known provider name counts as a prefix (split on the first colon), so
+model ids that contain colons still work.
+- **Two provider implementations.** The native Anthropic provider (unchanged: SDK, effort, server-side
+  fallbacks) and one generic **OpenAI-compatible Chat Completions** provider (raw httpx, no SDK, no retries) that
+  covers OpenAI, Gemini's OpenAI-compatible endpoint, Groq, OpenRouter, DeepSeek, Mistral, xAI, Together, Cerebras
+  and local Ollama / LM Studio / vLLM. Presets carry the base URL, key variable and capability flags; anything
+  else is added in `MODEL_PROVIDERS_JSON` (custom providers may read only `*_API_KEY` variables).
+- **Capabilities are configuration.** Services differ, so `json_mode` (`json_schema` → `response_format`,
+  `json_object`, or `none` = schema in the prompt), `reasoning_effort` (sent only where enabled) and
+  `max_tokens_param` are per provider. Defaults are conservative. Callers validate structured output anyway
+  (`orchestration/schemas.py`), and a leading `<think>` block from reasoning models is stripped.
+- **Routing.** Breaker state and chains are keyed by spec. After the tier step-down chain the router tries
+  `MODEL_FALLBACKS`. An auth failure (missing or rejected key) moves on to a candidate on *another* provider; other
+  non-retryable errors stop, as before. Every attempt records `provider`, `model_id`, tokens, cost, duration and
+  error in `model_usage`.
+- **Cost.** Every paid model needs a price (`MODEL_PRICING_JSON`, keyed by spec or bare id) or startup fails.
+  Local providers and OpenRouter `:free` variants cost 0 automatically. A free *tier* of a paid API is declared
+  with price 0. A response without usage is estimated, never recorded as free.
+- **Hermes stays Anthropic-only** (it speaks the Messages API, ADR-002). It serves only tiers and overrides that
+  resolve to Anthropic. Other agents run on the direct runtime, without Hermes tools. With no Anthropic tier,
+  Hermes is off.
+- **Not allowed:** subscription or session credentials of any vendor (Claude Pro, ChatGPT Plus, ...). Only API
+  keys from each provider's developer console.
+- Free tiers have tight rate limits, and some providers' free-tier terms let them use prompts to improve their
+  models. Check the terms before sending company data. Local inference keeps data on the server.

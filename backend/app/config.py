@@ -29,13 +29,29 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # Model routing (ADR-003). IDs are configuration, never hard-coded in agent code.
-    default_model_provider: Literal["anthropic"] = "anthropic"
+    # A model id is "provider:model" (e.g. groq:llama-3.3-70b-versatile) or a bare id of the default provider
+    # (ADR-018). Providers: anthropic, openai, gemini, groq, openrouter, deepseek, mistral, xai, together,
+    # cerebras, ollama, lmstudio, plus any OpenAI-compatible service declared in MODEL_PROVIDERS_JSON.
+    default_model_provider: str = "anthropic"
     default_model_id: str = "claude-sonnet-5-5"
     lightweight_model_id: str = "claude-haiku-5-5"
     strong_model_id: str = "claude-opus-5-5"
+    model_fallbacks: str = ""                      # comma-separated specs tried after the tier step-down chain
+    model_providers_json: str | None = None        # override presets / add OpenAI-compatible providers
     anthropic_api_key: SecretStr | None = None
     # Explicit on purpose: the Anthropic SDK otherwise reads ANTHROPIC_BASE_URL from the ambient environment.
     anthropic_base_url: str = Field(default="https://api.anthropic.com", alias="PRCUISA_ANTHROPIC_BASE_URL")
+    openai_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    deepseek_api_key: SecretStr | None = None
+    mistral_api_key: SecretStr | None = None
+    xai_api_key: SecretStr | None = None
+    together_api_key: SecretStr | None = None
+    cerebras_api_key: SecretStr | None = None
+    ollama_base_url: str = "http://localhost:11434/v1"
+    lmstudio_base_url: str = "http://localhost:1234/v1"
 
     model_effort_strong: str | None = "high"
     model_effort_default: str | None = "medium"

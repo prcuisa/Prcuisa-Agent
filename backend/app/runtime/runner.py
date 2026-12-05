@@ -55,6 +55,8 @@ class AgentRunner:
     def select_runtime(self, agent: AgentProfile) -> AgentRuntime:
         if self._mode == "direct" or self._hermes is None:
             return self._direct
+        if not getattr(self._hermes, "can_serve", lambda a: True)(agent):
+            return self._direct          # model on a non-Anthropic provider (ADR-018)
         if self._mode == "hermes":
             return self._hermes
         # auto: Hermes only when the agent actually has tools available to it.

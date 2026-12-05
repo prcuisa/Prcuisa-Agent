@@ -165,7 +165,7 @@ def test_budget_periods_use_jakarta_time():
 def test_unknown_model_price_fails_fast():
     from app.models.router import ModelRouter, RouterConfig
     with pytest.raises(KeyError, match="no price"):
-        ModelRouter(provider=None, config=RouterConfig({"strong": "mystery", "default": "claude-sonnet-5-5",
+        ModelRouter(provider=ScriptedProvider(lambda *a: ""), config=RouterConfig({"strong": "mystery", "default": "claude-sonnet-5-5",
                                                        "lightweight": "claude-haiku-5-5"}, {}),
                     prices=PriceBook.from_settings(None), usage=None, budget=None, audit=None)
 

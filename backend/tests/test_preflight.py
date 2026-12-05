@@ -45,7 +45,9 @@ def run(tmp_path, capsys, monkeypatch):
     saved = dict(os.environ)
     for k in list(os.environ):
         if k.startswith(("TELEGRAM_", "SUPABASE_", "NEXT_PUBLIC_", "N8N_", "ANTHROPIC_", "DATABASE_", "REDIS_",
-                         "HERMES_", "CORS_", "ENVIRONMENT", "REQUIRE_MFA", "PUBLIC_API")):
+                         "HERMES_", "CORS_", "ENVIRONMENT", "REQUIRE_MFA", "PUBLIC_API", "MODEL_", "DEFAULT_MODEL",
+                         "STRONG_MODEL", "LIGHTWEIGHT_MODEL", "GROQ_", "OPENAI_", "OLLAMA_", "OPENROUTER_",
+                         "PRCUISA_ANTHROPIC")):
             monkeypatch.delenv(k)
 
     def go(env: dict[str, str], mode=0o600, extra=()):
@@ -60,7 +62,8 @@ def run(tmp_path, capsys, monkeypatch):
             get_settings.cache_clear()
         out = capsys.readouterr().out
         for k, v in env.items():                       # no value (secret or not) is ever echoed
-            if len(v) >= 16 and not v.startswith("https://"):
+            public = k.endswith(("_MODEL_ID", "_BASE_URL")) or k.startswith("MODEL_")   # model names, not secrets
+            if len(v) >= 16 and not v.startswith("https://") and not public:
                 assert v not in out, k
         return code, {line.split()[1] if len(line.split()) > 1 else "": line for line in out.splitlines()}, out
     return go
@@ -135,3 +138,49 @@ def test_transaction_pooler_disables_the_statement_cache():
     assert connect_kwargs("postgresql://u:p@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres") == {"statement_cache_size": 0}
     assert connect_kwargs("postgresql://u:p@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres") == {}
     assert connect_kwargs("postgresql://postgres@localhost/postgres?host=/tmp") == {}
+
+
+def free_and_cheap_env() -> dict[str, str]:
+    """No Claude at all: Groq for the default/strong tiers, local Ollama for lightweight, OpenRouter free as fallback."""
+    env = good_env()
+    del env["ANTHROPIC_API_KEY"]
+    env.update({"DEFAULT_MODEL_ID": "groq:llama-3.3-70b-versatile", "STRONG_MODEL_ID": "groq:llama-3.3-70b-versatile",
+                "LIGHTWEIGHT_MODEL_ID": "ollama:qwen3:8b", "OLLAMA_BASE_URL": "http://ollama:11434/v1",
+                "MODEL_FALLBACKS": "openrouter:meta-llama/llama-3.3-70b-instruct:free",
+                "GROQ_API_KEY": "gsk_" + rnd(48), "OPENROUTER_API_KEY": "sk-or-v1-" + rnd(60),
+                "MODEL_PRICING_JSON": json.dumps({"groq:llama-3.3-70b-versatile": {"input": 0.59, "output": 0.79}})})
+    return env
+
+
+def test_non_anthropic_configuration_passes_without_a_claude_key(run):
+    code, _, out = run(free_and_cheap_env())
+    assert code == 0, out
+    assert "PASS  GROQ_API_KEY" in out and "PASS  OPENROUTER_API_KEY" in out and "ANTHROPIC_API_KEY" not in out
+    assert "(free)" in out and "WARN  Hermes runtime" in out
+
+
+@pytest.mark.parametrize("change, expect", [
+    ({"GROQ_API_KEY": None}, "GROQ_API_KEY"),
+    ({"MODEL_PRICING_JSON": None}, "default model"),
+    ({"MODEL_PROVIDERS_JSON": json.dumps({"groq": {"base_url": "http://api.groq.com/openai/v1"}})}, "groq base URL"),
+    ({"MODEL_PROVIDERS_JSON": "{not json"}, "MODEL_PROVIDERS_JSON"),
+    ({"DEFAULT_MODEL_PROVIDER": "nope"}, "DEFAULT_MODEL_PROVIDER"),
+    ({"ANTHROPIC_API_KEY": "sess-" + "0" * 40}, "ANTHROPIC_API_KEY"),   # a set Claude key must still be a Console key
+])
+def test_non_anthropic_configuration_failures(run, change, expect):
+    env = free_and_cheap_env()
+    for k, v in change.items():
+        if v is None:
+            env.pop(k)
+        else:
+            env[k] = v
+    code, _, out = run(env)
+    assert code == 1
+    assert any(line.startswith("FAIL") and expect in line for line in out.splitlines()), out
+
+
+def test_localhost_inside_a_container_only_warns(run):
+    env = free_and_cheap_env()
+    env["OLLAMA_BASE_URL"] = "http://localhost:11434/v1"
+    code, _, out = run(env)
+    assert code == 0 and "WARN  ollama base URL" in out and "host.docker.internal" in out

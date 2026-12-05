@@ -90,13 +90,14 @@ class HermesRuntimeAdapter:
     name = "hermes"
 
     def __init__(self, *, api_key: str | None, base_url: str, home_root: Path, tier_models: dict[Tier, str],
-                 prices: PriceBook, usage: UsageStore, budget: BudgetGuard, max_iterations: int = 12,
+                 prices: PriceBook, resolve=None, usage: UsageStore, budget: BudgetGuard, max_iterations: int = 12,
                  run_timeout_s: float = 600.0, run_reserve_usd: Decimal = Decimal("0.50"),
                  allow_workspace_tools: bool = False, factory=None):
         self._api_key = api_key
         self._base_url = base_url
         self._home_root = home_root
-        self._tier_models = tier_models
+        self._tier_models = tier_models            # Anthropic model ids only (bare, no provider prefix)
+        self._resolve = resolve or (lambda spec: ("anthropic", spec))
         self._prices = prices
         self._usage = usage
         self._budget = budget
@@ -114,13 +115,24 @@ class HermesRuntimeAdapter:
         self._root_prepared = False
 
     # ------------------------------------------------------------------ helpers
+    def model_for(self, agent) -> str | None:
+        """The Anthropic model id this agent would run on, or None when its model is on another provider."""
+        if agent.model_id_override:
+            name, model = self._resolve(agent.model_id_override)
+            return model if name == "anthropic" else None
+        return self._tier_models.get(agent.tier)
+
+    def can_serve(self, agent) -> bool:
+        return self.model_for(agent) is not None
+
     def effective_toolsets(self, toolsets: tuple[str, ...]) -> list[str]:
         """Always a list (never None). Workspace toolsets only when explicitly enabled."""
         return [t for t in toolsets if self._allow_workspace or t not in WORKSPACE_TOOLSETS]
 
     def _write_config(self, home: Path) -> None:
         cfg = home / "config.yaml"
-        content = yaml.safe_dump(hermes_config(self._tier_models["lightweight"]), sort_keys=True)
+        aux = self._tier_models.get("lightweight") or next(iter(self._tier_models.values()))
+        content = yaml.safe_dump(hermes_config(aux), sort_keys=True)
         if not cfg.exists() or cfg.read_text() != content:
             cfg.write_text(content)
 
@@ -141,7 +153,9 @@ class HermesRuntimeAdapter:
             raise RuntimeUnavailable("ANTHROPIC_API_KEY not set; refusing Hermes credential auto-discovery")
         agent_cls, set_home, reset_home = (self._factory or _default_factory)()
         a = req.agent
-        model_id = a.model_id_override or self._tier_models[a.tier]
+        model_id = self.model_for(a)
+        if model_id is None:
+            raise RuntimeUnavailable("this agent's model is not an Anthropic model; Hermes cannot run it")
         self._prices.get(model_id)
         reservation = await self._budget.reserve(organization_id=req.ctx.organization_id, reserve_usd=self._reserve,
                                                  agent_id=req.ctx.agent_id, agent_budget=a.budget,
