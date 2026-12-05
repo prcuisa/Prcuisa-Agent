@@ -33,6 +33,7 @@ def test_least_privilege_profiles():
     defs = load_definitions(AGENTS)
     # Only Atlas gets a terminal; Pixel is read-only on code; Ledger never touches money.
     assert [s for s, d in defs.items() if "terminal" in d.hermes_toolsets] == ["atlas"]
+    assert [s for s, d in defs.items() if "file" in d.hermes_toolsets] == ["atlas"]
     assert defs["pixel"].allows("code.read", "read") and not defs["pixel"].allows("workspace.files", "write")
     assert not any(g.tool.startswith("finance.transaction") for g in defs["ledger"].tools)
     assert all(g.access != "write" or g.tool != "finance.records" for g in defs["ledger"].tools)
@@ -46,9 +47,10 @@ def test_dangerous_tools_must_require_approval(tool):
         AgentDefinition.model_validate(raw)
 
 
-def test_terminal_cannot_be_granted_to_non_atlas():
+@pytest.mark.parametrize("toolset", ["terminal", "file", "code_execution"])
+def test_workspace_toolsets_only_for_atlas(toolset):
     raw = _raw("pixel")
-    raw["hermes_toolsets"] = ["terminal"]
+    raw["hermes_toolsets"] = [toolset]
     with pytest.raises(ValidationError, match="only atlas"):
         AgentDefinition.model_validate(raw)
 

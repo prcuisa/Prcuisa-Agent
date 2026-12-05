@@ -25,6 +25,7 @@ def test_health_reports_real_component_state_without_faking(client):
     assert comps["redis"]["status"] == "down"            # unreachable port is reported, not hidden
     assert comps["model_provider"]["status"] == "not_configured"
     assert comps["hermes_runtime"]["status"] == "ok"
+    assert comps["model_router"]["status"] == "not_configured"
     assert body["status"] == "down" and r.status_code == 503
 
 
@@ -80,3 +81,17 @@ async def test_health_with_real_db_and_redis(migrated_db, monkeypatch):
     assert comps["database"]["status"] == "ok" and comps["database"]["detail"] == "10 agents registered"
     assert comps["redis"]["status"] == "ok"
     assert body["status"] == "degraded"   # no API key configured -> honestly degraded, not ok
+
+
+async def test_services_start_when_db_and_key_configured(migrated_db, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATABASE_URL", migrated_db)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
+    monkeypatch.setenv("HERMES_HOME_ROOT", str(tmp_path))
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6390/0")
+    from app.config import get_settings
+    get_settings.cache_clear()
+    from app.main import create_app
+    with TestClient(create_app()) as c:
+        assert c.app.state.services is not None
+        comps = {x["name"]: x for x in c.get("/health").json()["components"]}
+    assert comps["model_router"]["status"] == "ok"   # no network call is made at startup

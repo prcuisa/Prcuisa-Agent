@@ -21,9 +21,16 @@ async def lifespan(app: FastAPI):
     configure_logging(settings.log_level)
     from app.agents.definitions import load_definitions
     app.state.agent_definitions = load_definitions(settings.agents_dir)  # fail fast on invalid config
-    await db.init_pool(settings)
+    pool = await db.init_pool(settings)
     redis.init_redis(settings.redis_url)
-    log.info("startup", environment=settings.environment, agents=len(app.state.agent_definitions))
+    app.state.services = None
+    if pool is not None and settings.anthropic_api_key is not None:
+        from app.core.container import build_services
+        app.state.services = build_services(settings, pool, app.state.agent_definitions)
+    else:
+        log.warning("agent_services_disabled", reason="DATABASE_URL and ANTHROPIC_API_KEY are both required")
+    log.info("startup", environment=settings.environment, agents=len(app.state.agent_definitions),
+             agent_services=app.state.services is not None)
     yield
     await db.close_pool()
     await redis.close_redis()

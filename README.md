@@ -33,6 +33,10 @@ uv run ruff check app tests
 # After editing agents/definitions/*.yaml, regenerate the seed migration (a test enforces this):
 uv run python -m app.cli.seed_sql > ../supabase/migrations/20261205000003_seed_agents.sql
 
+# Live check against the real Claude API (needs ANTHROPIC_API_KEY; spends a few cents; asks nothing else):
+uv run python -m app.cli.live_check --yes            # one short call per tier
+uv run python -m app.cli.live_check --yes --hermes   # plus one Hermes turn
+
 # Full stack (API + Redis + local Postgres + Nginx on :8080)
 cd ../infra
 export REDIS_PASSWORD=$(openssl rand -hex 16)

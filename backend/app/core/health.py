@@ -72,9 +72,18 @@ def check_hermes() -> ComponentHealth:
         return ComponentHealth("hermes_runtime", "down", detail=f"{type(exc).__name__}: {exc}"[:200])
 
 
-async def full_report(settings: Settings) -> dict:
+def check_model_router(services) -> ComponentHealth:
+    if services is None:
+        return ComponentHealth("model_router", "not_configured", detail="agent services not started")
+    open_circuits = [m for m, st in services.router.breaker.state().items() if st == "open"]
+    if open_circuits:
+        return ComponentHealth("model_router", "degraded", detail=f"circuit open: {', '.join(open_circuits)}")
+    return ComponentHealth("model_router", "ok", detail="all model circuits closed")
+
+
+async def full_report(settings: Settings, services=None) -> dict:
     db, rd = await asyncio.gather(check_database(), check_redis())
-    components = [db, rd, check_model_provider(settings), check_hermes()]
+    components = [db, rd, check_model_provider(settings), check_model_router(services), check_hermes()]
     critical = {"database", "redis"}
     if any(c.status == "down" for c in components if c.name in critical):
         overall: Status = "down"

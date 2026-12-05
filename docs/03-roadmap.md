@@ -40,3 +40,28 @@ Blocked (credentials): live Claude inference, Telegram bots, Supabase Cloud proj
 
 Next: **Phase 2** — model router with usage accounting and budgets, Hermes adapter + contract test,
 DirectClaude fallback, isolated per-agent sessions.
+
+### 2026-12-05 — Phase 2 complete (live inference blocked on API key)
+| Milestone | Result | Evidence |
+|---|---|---|
+| M2.1 Model router | Done | Tier→model mapping in settings (no hardcoded IDs in agents), effort per tier, server-side fallbacks, retries with backoff, circuit breaker with tier step-down, one `model_usage` row per attempt. 18 router tests |
+| M2.2 Budgets + usage accounting | Done | Worst-case reservation checked against task, agent daily/monthly and org daily/monthly budgets (Asia/Jakarta periods). Denials audited. Cost from our price book |
+| M2.3 Hermes adapter | Done | Contract test against 0.19.0. Locked-down per-agent config. Refuses to run without an explicit key. Dangerous commands fail closed. Real Hermes turn against a fake server in tests and in the hardened container. Only expected requests are sent and egress elsewhere is blocked |
+| M2.4 DirectClaude runtime + fallback | Done | Hermes→Direct fallback on runtime errors (not on budget/model errors), audited |
+| M2.5 Registry + 10 personalities | Done | `AgentRegistry` merges DB rows with YAML definitions. Paused agents and daily run limits are enforced and audited |
+| M2.6 Isolated sessions | Done | Sessions keyed by (agent, channel, chat). History filtered by agent and session, bounded, role alternation repaired. Cross-agent isolation tested |
+
+Total: 82 backend tests passing (including 10 runtime integration tests against Postgres), ruff clean.
+
+Security issues found and fixed: Hermes credential auto-discovery; all tools exposed when `enabled_toolsets=None`;
+auto-approved dangerous commands; auxiliary calls to other providers; request dumps on disk; user-message previews in
+a shared Hermes log, plus Anthropic SDK DEBUG logs with full request bodies (content loggers now pinned to WARNING).
+
+Blocked: a live call to Claude. With `ANTHROPIC_API_KEY` set, run
+`uv run python -m app.cli.live_check --yes --hermes`. It makes one short call per tier and costs a few cents.
+
+Known limitations: the concurrent budget-check overshoot (fix in Phase 4). A Hermes thread cannot be killed on timeout.
+Every agent runs on the Direct runtime until a web-search key or the sandbox enables a toolset.
+
+Next: **Phase 3** — Telegram gateway: 10 webhook routes, secret verification, CEO allowlist, dedupe, rate limits,
+message splitting, commands, and a bot onboarding script.

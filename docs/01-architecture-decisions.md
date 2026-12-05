@@ -46,6 +46,31 @@ Decision:
   local Claude Code / subscription OAuth credentials. The adapter refuses to build an agent without an explicit
   production API key. This enforces the rule "no Claude Pro session reuse as an application API".
 
+Hardening findings from Phase 2. Each was verified against the installed 0.19.0 and has a test in
+`backend/tests/test_hermes_runtime.py`:
+- `enabled_toolsets=None` exposes **all 28 tools**, while `[]` exposes none. The adapter always passes a list.
+- In a non-interactive context, Hermes **auto-approves dangerous terminal commands**. It only denies them when
+  `HERMES_CRON_SESSION=1` and `approvals.cron_mode: deny` are both set. The adapter sets both, so it fails closed.
+- Auxiliary LLM calls (compression, titles, vision, and others) auto-detect a provider chain that includes
+  OpenRouter/Nous. The per-agent `config.yaml` turns those features off and pins every auxiliary task to Anthropic.
+- With a loopback or private `base_url`, Hermes probes local-server endpoints. After a turn it also sends
+  `GET /models` and `GET /v1/models` to the configured host. Setting an explicit `model.context_length` stops the
+  probes. The post-turn GETs only ever go to the configured model host, and the tests check this.
+- On an API error Hermes writes `sessions/request_dump_*.json`, which holds the prompts and the conversation but not
+  the key. The adapter deletes these files after every run.
+- Logging, `state.db` and `logs/agent.log` use the **process** `HERMES_HOME` root, not the per-agent override.
+  `agent.log` recorded user-message previews at INFO. Fix: the content-bearing loggers (Hermes, plus the Anthropic
+  SDK, which logs full request bodies at DEBUG) are pinned to WARNING whatever `LOG_LEVEL` is. The locked-down
+  config is also written to the root. Verified in the hardened container (read-only rootfs, `cap_drop: ALL`): there
+  were no message previews and no key in any Hermes log.
+- Runtime selection: in `auto` mode an agent runs on Hermes only if it has at least one usable toolset. Otherwise it
+  runs on `DirectClaudeRuntime`. Today `web` needs a web-search API key, and workspace toolsets (`file`, `terminal`,
+  `code_execution`) stay off until the Phase 6 sandbox exists, so **every agent currently runs on the Direct
+  runtime**. Hermes is installed, tested and used as soon as a toolset is enabled. If Hermes fails, the run falls
+  back to Direct, and the fallback is audited (`runtime.fallback`).
+- A timed-out Hermes thread cannot be killed. It finishes in the background, bounded by `max_iterations`, and the
+  run is recorded as failed.
+
 ## ADR-003 — Central model router; provider-agnostic interface
 **Accepted.** `ModelRouter.complete(request) -> ModelResult` is the only path to a model. Agents ask for a *tier*
 (`lightweight`, `default`, `strong`), never a model ID. Tier → model ID comes from configuration

@@ -1,0 +1,84 @@
+"""Live verification against the real Anthropic API. Spends a tiny amount of money, so it requires --yes.
+
+    uv run python -m app.cli.live_check --yes             # one call per tier via the provider
+    uv run python -m app.cli.live_check --yes --hermes    # plus one Hermes turn (no tools)
+
+Uses in-memory accounting (no database needed). Prints model, tokens, cost and latency per call.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+import time
+from decimal import Decimal
+from pathlib import Path
+from tempfile import mkdtemp
+from uuid import uuid4
+
+from app.agents.definitions import compose_system_prompt, load_definitions
+from app.agents.registry import AgentProfile
+from app.config import get_settings
+from app.core.container import tier_models
+from app.models.budget import AgentBudget, BudgetGuard
+from app.models.pricing import PriceBook
+from app.models.providers.anthropic import AnthropicProvider
+from app.models.types import CallContext, Message
+from app.repositories.memory import InMemoryUsageStore
+from app.runtime.base import AgentRunRequest
+from app.runtime.hermes import HermesRuntimeAdapter
+
+PROMPT = "Reply with exactly the word OK and nothing else."
+
+
+async def main(args) -> int:
+    s = get_settings()
+    if s.anthropic_api_key is None:
+        print("FAIL: ANTHROPIC_API_KEY is not set", file=sys.stderr)
+        return 2
+    key = s.anthropic_api_key.get_secret_value()
+    prices = PriceBook.from_settings(s.model_pricing_json)
+    provider = AnthropicProvider(api_key=key, base_url=s.anthropic_base_url, server_fallbacks=s.model_server_fallbacks)
+    ok = True
+    for tier, model in tier_models(s).items():
+        t0 = time.perf_counter()
+        try:
+            r = await provider.complete(model_id=model, system="You are a connectivity check.",
+                                        messages=(Message("user", PROMPT),), max_tokens=64, effort="low")
+            cost = prices.cost(model, r.usage)
+            print(f"PASS {tier:<11} {r.model_id:<20} in={r.usage.input_tokens} out={r.usage.output_tokens} "
+                  f"cost=${cost} {int((time.perf_counter()-t0)*1000)}ms reply={r.text.strip()[:40]!r}")
+        except Exception as exc:
+            ok = False
+            print(f"FAIL {tier:<11} {model:<20} {type(exc).__name__}: {str(exc)[:200]}")
+    if args.hermes:
+        defs = load_definitions(s.agents_dir)
+        d = defs["arthur"]
+        usage = InMemoryUsageStore()
+        adapter = HermesRuntimeAdapter(
+            api_key=key, base_url=s.anthropic_base_url, home_root=Path(mkdtemp(prefix="hermes-live-")),
+            tier_models=tier_models(s), prices=prices, usage=usage,
+            budget=BudgetGuard(usage, org_daily_usd=Decimal(1), org_monthly_usd=Decimal(1), tz=s.timezone),
+            max_iterations=2, run_timeout_s=120)
+        profile = AgentProfile(id=uuid4(), organization_id=uuid4(), slug="arthur", name=d.name, status="idle",
+                               tier="lightweight", model_id_override=None,
+                               system_prompt=compose_system_prompt(s.agents_dir, "arthur"), hermes_toolsets=(),
+                               budget=AgentBudget(Decimal(1), Decimal(1)), daily_run_limit=10, definition=d)
+        r = await adapter.run(AgentRunRequest(ctx=CallContext(organization_id=profile.organization_id),
+                                              agent=profile, user_message=PROMPT, max_tokens=64))
+        status = "PASS" if r.completed else "FAIL"
+        ok &= r.completed
+        print(f"{status} hermes      {r.model_id:<20} in={r.usage.input_tokens} out={r.usage.output_tokens} "
+              f"cost=${r.cost_usd} {r.duration_ms}ms reply={r.text.strip()[:40]!r} error={r.error}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--yes", action="store_true", help="confirm: this makes real, billed API calls")
+    p.add_argument("--hermes", action="store_true", help="also run one Hermes turn")
+    a = p.parse_args()
+    if not a.yes:
+        print("Refusing to make billed API calls without --yes", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(asyncio.run(main(a)))

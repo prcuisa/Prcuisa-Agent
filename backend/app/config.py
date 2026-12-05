@@ -37,6 +37,25 @@ class Settings(BaseSettings):
     # Explicit on purpose: the Anthropic SDK otherwise reads ANTHROPIC_BASE_URL from the ambient environment.
     anthropic_base_url: str = Field(default="https://api.anthropic.com", alias="PRCUISA_ANTHROPIC_BASE_URL")
 
+    model_effort_strong: str | None = "high"
+    model_effort_default: str | None = "medium"
+    model_effort_lightweight: str | None = "low"
+    model_pricing_json: str | None = None          # optional overrides, see app/models/pricing.py
+    model_server_fallbacks: str = "default"        # Anthropic server-side refusal fallback; "off" to disable
+    model_max_attempts: int = Field(default=3, ge=1, le=6)
+    model_timeout_s: float = Field(default=600.0, ge=10, le=3600)
+    lightweight_max_input_tokens: int = 100_000
+
+    # Hermes runtime (ADR-002)
+    hermes_enabled: bool = True
+    hermes_home_root: Path = Path("/data/hermes")
+    hermes_max_iterations: int = Field(default=12, ge=1, le=50)
+    hermes_run_timeout_s: float = Field(default=600.0, ge=10, le=3600)
+    hermes_run_reserve_usd: float = Field(default=0.50, ge=0)   # budget reserved before a Hermes run
+    # Workspace tools (file/terminal) execute inside this container. Keep OFF until a sandboxed
+    # execution environment exists (Phase 6).
+    hermes_allow_workspace_tools: bool = False
+
     # Global cost guard rails (USD)
     org_daily_budget_usd: float = 20.0
     org_monthly_budget_usd: float = 400.0

@@ -31,8 +31,20 @@ def _redact(_, __, event_dict: dict) -> dict:
     return event_dict
 
 
+# Third-party loggers that write prompts / conversation content (full request bodies at DEBUG, turn
+# previews at INFO). Pinned to WARNING regardless of LOG_LEVEL so user content never reaches logs.
+CONTENT_LOGGERS = ("anthropic", "httpcore", "agent", "run_agent", "tools", "model_tools", "hermes_cli",
+                   "hermes_logging", "gateway", "providers", "plugins", "toolsets", "cron", "acp_adapter")
+
+
+def quiet_content_loggers() -> None:
+    for name in CONTENT_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def configure_logging(level: str = "INFO") -> None:
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level.upper())
+    quiet_content_loggers()
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,

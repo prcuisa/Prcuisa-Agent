@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from app.config import Settings, get_settings
@@ -14,7 +14,7 @@ async def live() -> dict:
 
 
 @router.get("/health")
-async def health(settings: Settings = Depends(get_settings)) -> JSONResponse:
+async def health(request: Request, settings: Settings = Depends(get_settings)) -> JSONResponse:
     """Readiness: real status of each dependency. 503 when a critical dependency is down."""
-    report = await full_report(settings)
+    report = await full_report(settings, getattr(request.app.state, "services", None))
     return JSONResponse(report, status_code=503 if report["status"] == "down" else 200)

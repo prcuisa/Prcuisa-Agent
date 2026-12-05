@@ -14,6 +14,10 @@ from app.config import AGENT_SLUGS
 # (Hermes also has e.g. computer_use, browser, messaging toolsets — deliberately never granted.)
 ALLOWED_HERMES_TOOLSETS = frozenset({"web", "file", "terminal", "code_execution", "vision", "todo"})
 
+# Toolsets that read/write files or run commands (verified: Hermes "file" = read_file, write_file, patch,
+# search_files; "terminal" = terminal, process).
+WORKSPACE_TOOLSETS = frozenset({"file", "terminal", "code_execution"})
+
 # Actions that must always go through the approval engine (brief §9).
 APPROVAL_REQUIRED_TOOLS = frozenset({
     "deploy.production", "deploy.workflow", "database.delete", "infra.destructive", "dns.modify",
@@ -112,8 +116,9 @@ class AgentDefinition(BaseModel):
             raise ValueError("delegate_to set but can_delegate is false")
         if self.slug in self.delegate_to:
             raise ValueError("an agent cannot delegate to itself")
-        if "terminal" in self.hermes_toolsets and self.slug != "atlas":
-            raise ValueError("only atlas may receive the terminal toolset")
+        workspace = set(self.hermes_toolsets) & WORKSPACE_TOOLSETS
+        if workspace and self.slug != "atlas":
+            raise ValueError(f"only atlas may receive workspace toolsets {sorted(workspace)}")
         keys = [(t.tool, t.access) for t in self.tools]
         if len(keys) != len(set(keys)):
             raise ValueError("duplicate tool grants")
