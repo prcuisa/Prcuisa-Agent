@@ -217,3 +217,17 @@ async def test_events_stream_reports_changes_and_ends_with_token(api):
     events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
     assert body.startswith("retry: 3000")
     assert {"kind": "task", "id": str(tid), "event": "created", "status": "QUEUED"}.items() <= events[0].items()
+
+
+async def test_alerts_endpoint_lists_open_then_resolved_for_members_only(api):
+    c, pool, org = api["c"], api["pool"], api["org"]
+    await pool.execute(
+        """INSERT INTO alerts (organization_id, key, severity, message) VALUES
+             ($1, 'model.errors', 'warning', 'w'), ($1, 'runtime.circuit_open', 'critical', 'c')""", org)
+    await pool.execute(
+        "INSERT INTO alerts (organization_id, key, severity, message, resolved_at) VALUES ($1, 'tasks.failed', 'warning', 'r', now())", org)
+    r = c.get("/api/v1/alerts", headers=h(token(VIEWER))).json()
+    assert [a["key"] for a in r["open"]] == ["runtime.circuit_open", "model.errors"]
+    assert [a["key"] for a in r["recent"]] == ["tasks.failed"]
+    assert c.get("/api/v1/alerts", headers=h(token(OUTSIDER))).status_code == 403
+    assert c.get("/api/v1/alerts").status_code == 401

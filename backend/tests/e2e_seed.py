@@ -55,6 +55,8 @@ async def main(admin_dsn: str, name: str) -> None:
     running, _ = await repo.create(NewTask(organization_id=org, agent_id=a["athena"], title="E2E fixture: running research",
                                            description="Fixture task in progress."))
     await pool.execute("UPDATE tasks SET status='IN_PROGRESS', started_at=now() WHERE id=$1", running)
+    await pool.execute("INSERT INTO alerts (organization_id, key, severity, message) VALUES "
+                       "($1, 'queue.stalled', 'warning', 'E2E fixture alert: a task is waiting in the queue')", org)
     await ApprovalService(pool).request(
         organization_id=org, agent=load_definitions(REPO_ROOT / "agents")["echo"], agent_id=a["echo"], task_id=kid,
         action_type="content.publish", summary="E2E fixture: publish post", payload={"details": "fixture"},

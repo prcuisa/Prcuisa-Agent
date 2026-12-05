@@ -1,0 +1,19 @@
+# Daily independent backup (ADR-014). Install: see docs/06-production-deployment.md, "Backups".
+[Unit]
+Description=PRCUISA database backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=prcuisa
+Group=prcuisa
+# BACKUP_DATABASE_URL, BACKUP_DIR, BACKUP_KEEP_DAYS, BACKUP_GPG_RECIPIENT (chmod 600, owned by prcuisa)
+EnvironmentFile=/etc/prcuisa/backup.env
+ExecStart=/srv/prcuisa/infra/scripts/backup.sh
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/backups/prcuisa

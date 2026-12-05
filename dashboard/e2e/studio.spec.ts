@@ -62,6 +62,8 @@ test("every section loads real data for the owner", async ({ page }) => {
   await page.goto("/conversations");
   await page.getByRole("link", { name: "Sage" }).last().click();
   await expect(page.getByTestId("messages")).toContainText("E2E fixture answer");
+  await page.goto("/health");
+  await expect(page.getByTestId("alerts-open")).toContainText("E2E fixture alert");
   await page.goto("/workflows");
   await expect(page.getByTestId("schedules-table").locator("tbody tr")).toHaveCount(11);
   await expect(page.getByTestId("scheduler-state")).toContainText("not running");  expect(violations).toEqual([]);

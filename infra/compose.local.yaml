@@ -27,6 +27,7 @@ services:
       - ../supabase/migrations/20261205000003_seed_agents.sql:/docker-entrypoint-initdb.d/03.sql:ro
       - ../supabase/migrations/20261205000004_orchestration.sql:/docker-entrypoint-initdb.d/04.sql:ro
       - ../supabase/migrations/20261205000005_security_cost_controls.sql:/docker-entrypoint-initdb.d/05.sql:ro
+      - ../supabase/migrations/20261205000006_monitoring_alerts.sql:/docker-entrypoint-initdb.d/06.sql:ro
     networks: [data]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "prcuisa"]

@@ -225,7 +225,8 @@ class TaskEngine:
         ack = plan.reply.rstrip() + "\n\nTask " + task.short_id + ": " + ", ".join(
             f"{self._defs[s.agent].name} ({s.title})" for s in plan.subtasks)
         await self._session_reply(task, ack)
-        await self._notify(task, ack)
+        if task.origin.get("channel") != "schedule":     # scheduled runs report once, at the end
+            await self._notify(task, ack)
 
     async def _execute(self, task: Task) -> None:
         d = self._defs[task.agent_slug]

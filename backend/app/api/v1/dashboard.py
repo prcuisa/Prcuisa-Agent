@@ -188,6 +188,12 @@ async def settings_view(request: Request, p: Principal = Depends(get_principal),
                          "telegram_ceo_configured": s.telegram_ceo_user_id is not None}}
 
 
+@router.get("/alerts")
+async def alerts(request: Request, p: Principal = Depends(get_principal)) -> dict:
+    """Monitoring alerts (open first, then recently resolved). Evaluated by the worker's monitor."""
+    return await repo(request).alerts(p.organization_id)
+
+
 @router.get("/audit")
 async def audit_log(request: Request, p: Principal = Depends(require_admin_read)) -> list[dict]:
     return await repo(request).audit(p.organization_id)

@@ -75,6 +75,17 @@ class Settings(BaseSettings):
     task_retry_base_s: float = Field(default=10.0, ge=0.0, le=3600)
     approval_ttl_hours: int = Field(default=72, ge=1, le=720)
 
+    # Monitoring + alerts (Phase 7). The worker evaluates these; alerts go to the CEO through the coordinator bot.
+    alerts_enabled: bool = True
+    alert_check_interval_s: float = Field(default=60.0, ge=10, le=3600)
+    alert_renotify_hours: float = Field(default=6.0, ge=0.25, le=168)
+    alert_model_errors_15m: int = Field(default=5, ge=1, le=10_000)
+    alert_telegram_failures_15m: int = Field(default=3, ge=1, le=10_000)
+    alert_failed_tasks_1h: int = Field(default=3, ge=1, le=10_000)
+    alert_queue_age_minutes: float = Field(default=10.0, ge=1, le=1440)
+    alert_queue_backlog: int = Field(default=100, ge=1, le=1_000_000)
+    alert_cost_warn_pct: float = Field(default=80.0, ge=1, le=100)
+
     # Global cost guard rails (USD)
     org_daily_budget_usd: float = 20.0
     org_monthly_budget_usd: float = 400.0

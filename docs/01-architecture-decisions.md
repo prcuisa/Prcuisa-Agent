@@ -307,3 +307,31 @@ ACLs recorded in the dump. The test compares data, RLS flags, policies, grants a
   The E2E suite fails on any CSP violation.
 - **Nginx** is the single source of `nosniff`, `Referrer-Policy`, `X-Frame-Options` and HSTS; upstream copies are
   hidden so headers are not duplicated. `/api/events` (SSE) is proxied without buffering.
+
+## ADR-016 — Monitoring and alerts inside the worker
+**Accepted (Phase 7).** `app/orchestration/monitor.py` evaluates the brief's monitoring list every
+`ALERT_CHECK_INTERVAL_S`: model errors, Telegram delivery failures (counted in Redis by the gateway), failed tasks
+and schedules, queue stall/backlog, cost thresholds (org day/month, agent day), open model circuits, and unclean
+worker restarts (liveness hash per worker host, `event.*` alerts that auto-resolve after an hour).
+- One **open** row per condition in `alerts` (partial unique index); occurrences and last-seen are updated.
+- The CEO is told through the coordinator's bot when an alert opens, escalates to critical, is still open after
+  `ALERT_RENOTIFY_HOURS`, or resolves. A failed notification is retried on the next tick.
+- Members read alerts (`GET /api/v1/alerts`, System Health page). RLS: SELECT for members only.
+- Limitation by design: a monitor inside the stack cannot report the stack being down. An external uptime monitor
+  watches `status.prcuisa.com` (`/health/summary`).
+
+## ADR-017 — Deployment: scripted, verified, reversible; minimal public surface
+**Accepted (Phase 7).**
+- `infra/scripts/migrate.sh` applies migrations in order, one transaction each, recorded in
+  `prcuisa_meta.applied_migrations` (private schema); edited migrations are refused.
+- `infra/scripts/deploy.sh production` requires `--confirm-production`, a typed confirmation on a terminal, a
+  clean git tree and a `chmod 600` env file. It runs `app.cli.preflight --check-db` inside the new image before
+  replacing anything, gates on container health and `/health/summary`, and rolls back to the previous version
+  automatically. Rollback was exercised locally with a deliberately broken release.
+- Public surface: `api.` serves only Telegram webhooks (Telegram IP ranges, real IP restored from Cloudflare) and
+  `/health/live|summary`; `/api/v1`, `/health` details and docs are internal only. `status.` serves states
+  without details. HSTS is set in the shared snippet (server-level `add_header` is not inherited by locations).
+- Supabase connection: session pooler (IPv4, prepared statements OK); with the transaction pooler (6543) the
+  asyncpg statement cache is disabled automatically.
+- n8n runs as an optional Compose profile (pinned 3.4.4 by digest), receives no application secrets, and sits
+  behind Cloudflare Access in addition to its own login.

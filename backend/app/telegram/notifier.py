@@ -11,6 +11,15 @@ class TelegramNotifier:
 
     async def task_reply(self, task, text: str) -> None:
         o = task.origin
+        if o.get("channel") == "schedule":
+            # Scheduled reports (daily briefing, CEO summary, ...) go to the CEO from the agent's own bot,
+            # or from the coordinator's bot when that agent's bot is not configured.
+            if self._ceo:
+                slug = getattr(task, "agent_slug", None)
+                bot = slug if slug in self._gw.bots else self._coord
+                if bot in self._gw.bots:
+                    await self._gw.send_text(bot, self._ceo, text)
+            return
         if o.get("channel") != "telegram" or o.get("bot") not in self._gw.bots:
             return
         await self._gw.send_text(o["bot"], int(o["chat_id"]), text, reply_to=o.get("message_id"))

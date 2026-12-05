@@ -94,3 +94,17 @@ export type SettingsView = {
 };
 
 export type AuditEntry = { created_at: string; actor_type: string; action: string; result: string; target_type: string | null; target_id: string | null; detail: unknown };
+
+export type Alert = {
+  id: string;
+  key: string;
+  severity: "warning" | "critical";
+  message: string;
+  detail: Record<string, unknown>;
+  occurrences: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  notified_at: string | null;
+  resolved_at: string | null;
+};
+export type Alerts = { open: Alert[]; recent: Alert[] };

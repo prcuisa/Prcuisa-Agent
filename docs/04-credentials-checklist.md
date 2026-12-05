@@ -9,8 +9,9 @@ Nothing below exists yet. Put values only in the server's `.env` (never in Git, 
 | 3 | `TELEGRAM_WEBHOOK_SECRET_<AGENT>` (10) | Webhook verification | Generate: `openssl rand -hex 32` (we require 32-256 chars of `A-Za-z0-9_-`) | Webhook registration |
 | 4 | `TELEGRAM_CEO_USER_ID` | Allowlist / admin commands | Your numeric Telegram user ID (from @userinfobot, or send `/whoami` to a bot after setting it temporarily) | Access control in production |
 | 5 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable), `SUPABASE_SERVICE_ROLE_KEY` (secret), `SUPABASE_JWT_SECRET` or JWKS URL, `DATABASE_URL` | DB, Auth, dashboard | Supabase project settings | Cloud DB, dashboard login |
-| 6 | `N8N_BASE_URL`, `N8N_WEBHOOK_SECRET` | Automation | Your n8n instance | n8n integration |
-| 7 | VPS SSH access + Cloudflare API token (DNS edit, zone-scoped) | Deployment | Your VPS provider / Cloudflare | Phase 7 |
+| 6 | `N8N_BASE_URL`, `N8N_WEBHOOK_SECRET`, `N8N_ENCRYPTION_KEY` (self-hosted profile) | Automation | Generate (`openssl rand -hex 32`); `N8N_BASE_URL=http://n8n:5678` when self-hosted | n8n integration |
+| 7 | VPS SSH access, Cloudflare zone access, Cloudflare **Origin Certificate** (`infra/certs/origin.pem` + `.key`) | Deployment | Your VPS provider / Cloudflare dashboard | Phase 7 deploy |
+| 7b | External uptime monitor account (Cloudflare Health Checks, UptimeRobot, ...) | Alerting when the whole stack is down | Provider of your choice | Outside-in monitoring |
 | 8 | `BACKUP_ENCRYPTION_PASSPHRASE` (or age public key) + off-site bucket credentials | Encrypted backups | Generate / your storage provider | Backup verification on VPS |
 | 9 | GitHub token (fine-grained, repo-scoped) for Atlas | Atlas PR workflow | GitHub settings | Atlas GitHub tools |
 

@@ -12,7 +12,7 @@ import asyncpg
 AUTHENTICATED_READABLE = {
     "organizations", "users", "organization_members", "agents", "agent_channels", "agent_sessions", "tasks",
     "task_events", "agent_messages", "memories", "knowledge_documents", "approvals", "tool_permissions",
-    "agent_runs", "model_usage", "audit_logs", "scheduled_jobs", "system_settings",
+    "agent_runs", "model_usage", "audit_logs", "scheduled_jobs", "system_settings", "alerts",
 }
 WRITE_PRIVS = ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 

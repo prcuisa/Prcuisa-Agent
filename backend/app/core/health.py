@@ -92,10 +92,44 @@ def check_telegram(gateway, statuses) -> ComponentHealth:
     return ComponentHealth("telegram", "degraded" if problems else "ok", detail=detail)
 
 
+async def check_worker(settings: Settings, expected: bool) -> ComponentHealth:
+    """Workers write a heartbeat every sweep; 'down' when one should be running and none has reported recently."""
+    client = get_redis()
+    if client is None:
+        return ComponentHealth("worker", "not_configured", detail="Redis not configured")
+    from app.orchestration.monitor import workers_alive
+    max_age = max(90.0, 3 * settings.worker_sweep_interval_s)
+    try:
+        alive, known = await asyncio.wait_for(workers_alive(client, max_age), 3.0)
+    except Exception as exc:
+        return ComponentHealth("worker", "down", detail=f"{type(exc).__name__}: {str(exc)[:200]}")
+    if alive:
+        return ComponentHealth("worker", "ok", detail=f"{alive} worker(s) reporting")
+    if not expected:
+        return ComponentHealth("worker", "not_configured", detail="no model key or bot configured: worker idles by design")
+    return ComponentHealth("worker", "down", detail=f"no heartbeat in {max_age:.0f}s ({known} known)")
+
+
+async def check_n8n(settings: Settings, transport=None) -> ComponentHealth:
+    from app.integrations.n8n import N8nError, client_from_settings
+    try:
+        client = client_from_settings(settings, timeout_s=3.0, transport=transport)
+    except N8nError as exc:
+        return ComponentHealth("n8n", "down", detail=str(exc))
+    if client is None:
+        return ComponentHealth("n8n", "not_configured", detail="N8N_BASE_URL / N8N_WEBHOOK_SECRET not set")
+    try:
+        return await _timed("n8n", client.health())
+    finally:
+        await client.aclose()
+
+
 async def full_report(settings: Settings, services=None, telegram=None, telegram_bots=None) -> dict:
-    db, rd = await asyncio.gather(check_database(), check_redis())
-    components = [db, rd, check_model_provider(settings), check_model_router(services), check_hermes(),
-                  check_telegram(telegram, telegram_bots)]
+    db, rd, wk, n8n = await asyncio.gather(
+        check_database(), check_redis(), check_worker(settings, services is not None or telegram is not None),
+        check_n8n(settings))
+    components = [db, rd, wk, check_model_provider(settings), check_model_router(services), check_hermes(),
+                  check_telegram(telegram, telegram_bots), n8n]
     critical = {"database", "redis"}
     if any(c.status == "down" for c in components if c.name in critical):
         overall: Status = "down"

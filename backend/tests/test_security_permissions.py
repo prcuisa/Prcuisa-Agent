@@ -11,7 +11,7 @@ import pytest
 
 from tests.test_dashboard_api import CEO, OUTSIDER, VIEWER, api, h, token  # noqa: F401  (api is a fixture)
 
-PUBLIC = {("GET", "/health"), ("GET", "/health/live"), ("GET", "/health/ready"), ("POST", "/telegram/webhook/{slug}")}
+PUBLIC = {("GET", "/health"), ("GET", "/health/live"), ("GET", "/health/summary"), ("POST", "/telegram/webhook/{slug}")}
 BODIES = {
     ("POST", "/api/v1/tasks"): {"request": "Do something useful"},
     ("POST", "/api/v1/approvals/{approval_id}/decide"): {"decision": "reject"},

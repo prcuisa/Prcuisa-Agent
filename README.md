@@ -2,8 +2,9 @@
 
 Ten specialised AI employees, ten Telegram bots, one orchestrator and the **Agent Studio** dashboard.
 
-> Status: **Phase 5 (Agent Studio) complete.** See `docs/` for the assessment, architecture decisions,
-> compatibility report, roadmap and the credentials still needed. Nothing here has been deployed.
+> Status: **Phases 1–7 built and verified locally.** Nothing has been deployed: the VPS, Supabase project,
+> Anthropic key and bot tokens do not exist yet (see `docs/04-credentials-checklist.md`). Production deployment
+> needs the CEO's explicit authorization (`docs/06-production-deployment.md`).
 
 ## Layout
 | Path | What |
@@ -13,7 +14,7 @@ Ten specialised AI employees, ten Telegram bots, one orchestrator and the **Agen
 | `agents/definitions/` | The ten agent definitions (YAML) — registry source of truth |
 | `agents/prompts/` | Ten system prompts + shared company/security preamble |
 | `supabase/migrations/` | Schema, RLS, generated seed of the ten agents |
-| `infra/` | Docker Compose, Nginx, env template |
+| `infra/` | Docker Compose, Nginx, deploy/migrate/backup/restore scripts, systemd units, env template |
 | `docs/` | Decisions and guides |
 
 ## Local development
@@ -64,6 +65,16 @@ npm run e2e
 
 If you build images behind a TLS-inspecting proxy, pass its CA as a BuildKit secret (never baked into the image):
 `docker build --secret id=extra_ca,src=/path/ca.crt -f backend/Dockerfile .`
+
+## Documentation
+
+| Doc | |
+|---|---|
+| [00 Assessment](docs/00-assessment.md) · [01 ADRs](docs/01-architecture-decisions.md) · [02 Compatibility](docs/02-compatibility-report.md) | Architecture and decisions |
+| [03 Roadmap](docs/03-roadmap.md) · [04 Credentials checklist](docs/04-credentials-checklist.md) | Progress, what is blocked |
+| [05 Installation](docs/05-installation.md) | Development and local verification |
+| [06 Production deployment](docs/06-production-deployment.md) · [08 VPS hardening](docs/08-vps-hardening.md) | Going live (needs CEO authorization) |
+| [07 Operations runbook](docs/07-operations-runbook.md) | Alerts, incidents, restore, maintenance |
 
 ## Backup and restore
 

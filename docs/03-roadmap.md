@@ -191,3 +191,52 @@ Known limitations:
 
 Next: **Phase 7** — deployment to the VPS behind Cloudflare (needs the CEO's explicit authorization), live
 credentials, webhook registration, monitoring and alerting, scheduled backups, n8n integration.
+
+### 2026-12-05 — Phase 7 built and verified locally (production deploy not performed)
+Nothing has been deployed. That needs the CEO's explicit authorization **and** credentials that do not exist yet
+(VPS, Cloudflare, Supabase project, Anthropic key, bot tokens). Everything below was verified locally.
+
+| Milestone | Result | Evidence |
+|---|---|---|
+| M7.1 Critical scenario E2E | Done (scripted model) | `test_critical_scenario.py`: the CEO's Telegram message → Arthur's plan → Athena → Nova (uses the research) → Ledger + Pixel (use the PRD) → consolidation → proposal to the CEO. The dashboard task view shows the tree and dependencies; the audit log has every step per agent; model usage is recorded per task |
+| M7.2 Monitoring + alerts | Done | ADR-016. Every item in the brief's list, configurable `ALERT_*`, `alerts` table (RLS), CEO notified on open/escalate/renotify/resolve, notification retry, unclean worker restart detection; System Health lists alerts (E2E) |
+| M7.3 Scheduled reports | Done | Results of scheduled runs (daily briefing, the 20:00 CEO summary, ...) go to the CEO from the agent's own bot, or from Arthur's; no intermediate "on it" message |
+| M7.4 Health checks | Done | New `worker` (heartbeat) and `n8n` (`/healthz`) components; public `/health/summary` (states only); the full `/health` is internal |
+| M7.5 n8n | Done (client), workflows: none | Signed outbound webhooks + health check; optional Compose profile with n8n 3.4.4 pinned by digest. Verified locally: n8n starts read-only with all capabilities dropped, and our health check passes against it |
+| M7.6 Production config | Done | `app.cli.preflight` (about 25 checks, never prints values; fails on a service key in a browser variable, workspace tools on, MFA off, http CORS, placeholders, local DB, missing migrations, ...) |
+| M7.7 Deployment scripts | Done | `migrate.sh` (transactional, recorded, idempotent, refuses edited files), `deploy.sh` (production guards, preflight in the new image, health gate, **automatic rollback**: exercised with a deliberately broken release), `members` CLI, systemd backup timer, Cloudflare IP updater |
+| M7.8 Nginx production | Done | Real IPs from Cloudflare; Telegram IP allowlist on webhooks; `api.` exposes only webhooks + liveness/summary; `status.` host; `n8n.` with WebSockets. Tested by running the production config against the stack |
+| M7.9 Documentation | Done | 05 installation, 06 production deployment, 07 operations runbook, 08 VPS hardening, ADR-016/017, README index |
+
+Findings fixed during this phase:
+1. HSTS was never sent: nginx drops server-level `add_header` in a location that sets its own headers. This had
+   been the case since Phase 1. The header now lives in the shared snippet, verified on every host.
+2. The public `api.` host exposed `/api/v1`, `/docs` and the detailed `/health` (internal hostnames and
+   configuration hints). Only the webhook and status paths are public now.
+3. Supabase connectivity: the direct database host is IPv6-only and the transaction pooler breaks asyncpg's
+   prepared statements. The guide now says to use the session pooler, and port 6543 turns the statement cache off.
+4. The local stack did not mount migration 000006; a drift test now checks every migration and nginx snippet.
+5. The permission test allowlisted a non-existent `/health/ready` route; replaced with the real public routes.
+
+Totals: 257 backend tests passing, ruff clean; 11 Playwright tests passing (now including alerts); typecheck,
+lint and build clean. Backend and dashboard images rebuilt; `deploy.sh local` deployed and verified them.
+
+**Definition of done (brief section 20): status**
+
+| Criterion | Status |
+|---|---|
+| All ten agents registered; configurations valid | ✅ verified (tests, seed) |
+| All ten Telegram integrations can be connected and tested | ⏳ code + `telegram_setup --check/--register` ready; **needs the ten tokens** |
+| CEO access control | ✅ Telegram allowlist + dashboard roles/MFA (tests) |
+| Claude inference with valid API credentials | ⏳ router, pricing, `live_check` ready; **needs the API key** |
+| Hermes adapter works with the installed version | ✅ contract tests against hermes-agent 0.19.0; a live turn needs the key |
+| Task orchestration, delegation, memory, approvals | ✅ (engine tests + critical scenario) |
+| Dashboard shows actual backend data | ✅ (E2E against the real API) |
+| Agent costs tracked; audit logs persisted | ✅ |
+| Critical security tests pass | ✅ |
+| Docker deployment works | ✅ locally (deploy, health gate, rollback); ⏳ on the VPS |
+| Backup and restore verified | ✅ round trip locally; ⏳ against Supabase |
+| Documentation matches the implementation | ✅ reviewed in this phase |
+
+Next: the CEO supplies the credentials and authorizes the production deploy. Then follow
+docs/06-production-deployment.md sections 1–9 and run the live verification (section 6).

@@ -29,6 +29,15 @@ def test_health_reports_real_component_state_without_faking(client):
     assert body["status"] == "down" and r.status_code == 503
 
 
+def test_public_summary_has_states_but_no_details(client):
+    r = client.get("/health/summary")
+    body = r.json()
+    assert set(body) == {"status", "components"} and r.status_code == 503
+    assert body["components"]["database"] == "not_configured" and body["components"]["redis"] == "down"
+    assert all(isinstance(v, str) for v in body["components"].values())
+    assert "detail" not in r.text and "latency" not in r.text and "Error" not in r.text
+
+
 def test_request_id_propagation_and_validation(client):
     assert client.get("/health/live", headers={"x-request-id": "abc-123"}).headers["x-request-id"] == "abc-123"
     generated = client.get("/health/live", headers={"x-request-id": "bad id; drop table"}).headers["x-request-id"]

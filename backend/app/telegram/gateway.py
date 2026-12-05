@@ -93,6 +93,7 @@ class TelegramGateway:
                  max_body_bytes: int = 1_000_000, reply_max_chunks: int = 8, queue=None, engine=None,
                  coordinator_slug: str = "arthur"):
         self.bots, self._clients, self._defs = dict(bots), dict(clients), definitions
+        self.on_send_error = None     # async callable(slug): failure counter for monitoring (set by bootstrap)
         self._repo, self._audit, self._policy, self._limiter = repo, audit, policy, limiter
         self.organization_id, self._agent_ids, self._services, self._tz = organization_id, dict(agent_ids), services, tz
         self.max_body_bytes, self._max_chunks = max_body_bytes, reply_max_chunks
@@ -334,4 +335,9 @@ class TelegramGateway:
                 await client.send_message(chat_id, chunk, reply_to_message_id=reply_to if i == 0 else None)
             except TelegramAPIError as exc:
                 log.error("telegram_send_failed", agent=slug, error=exc.description, code=exc.error_code)
+                if self.on_send_error is not None:
+                    try:
+                        await self.on_send_error(slug)
+                    except Exception as cexc:
+                        log.warning("telegram_failure_count_failed", error=str(cexc)[:200])
                 raise

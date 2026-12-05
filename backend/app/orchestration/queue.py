@@ -26,7 +26,7 @@ class QueueMessage:
 
 class WorkQueue:
     def __init__(self, redis: Redis, *, prefix: str = "", maxlen: int = 100_000):
-        self.redis = redis
+        self.redis, self.prefix = redis, prefix
         self.tasks_stream, self.telegram_stream = prefix + TASKS_STREAM, prefix + TELEGRAM_STREAM
         self._maxlen = maxlen
 

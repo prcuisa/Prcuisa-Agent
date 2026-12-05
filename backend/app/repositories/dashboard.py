@@ -228,6 +228,17 @@ class DashboardRepository:
             """SELECT created_at, actor_type::text AS actor_type, action, result, target_type, target_id, detail
                FROM audit_logs WHERE organization_id = $1 ORDER BY created_at DESC LIMIT $2""", org, limit))
 
+    async def alerts(self, org: UUID, limit: int = 50) -> dict:
+        cols = "id, key, severity, message, detail, occurrences, first_seen_at, last_seen_at, notified_at, resolved_at"
+        return {
+            "open": _rows(await self.pool.fetch(
+                f"""SELECT {cols} FROM alerts WHERE organization_id = $1 AND resolved_at IS NULL
+                    ORDER BY (severity = 'critical') DESC, last_seen_at DESC""", org)),
+            "recent": _rows(await self.pool.fetch(
+                f"""SELECT {cols} FROM alerts WHERE organization_id = $1 AND resolved_at IS NOT NULL
+                    ORDER BY resolved_at DESC LIMIT $2""", org, limit)),
+        }
+
     async def recent_events(self, org: UUID, since: datetime, limit: int = 200) -> list[dict[str, Any]]:
         return _rows(await self.pool.fetch(
             """SELECT 'task' AS kind, e.task_id AS id, e.event_type AS event, e.to_status::text AS status, e.created_at AS at

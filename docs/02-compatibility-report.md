@@ -49,9 +49,18 @@ AIAgent` succeeds.
    LISTEN/NOTIFY or Supabase Realtime if the audience grows.
 9. Structured outputs (`output_config.format`) are tested only against the fake Anthropic transport (the request
    shape). The live check with a real key is still pending.
-8. Nginx does not restrict `/telegram/webhook/` to Telegram's IP ranges (149.154.160.0/20, 91.108.4.0/22). Behind
-   Cloudflare that is only reliable once real client IPs are restored. The per-bot secret is the control that
-   matters; IP filtering can be added in Phase 7.
+8. ~~Nginx does not restrict `/telegram/webhook/` to Telegram's IP ranges.~~ Done in Phase 7: real client IPs are
+   restored from Cloudflare (`cloudflare-realip.conf`, generated from cloudflare.com/ips) and the webhook path
+   admits only 149.154.160.0/20 and 91.108.4.0/22. Tested locally: other sources get 403. The per-bot secret
+   remains the primary control.
 11. Restoring a dump into a Supabase project re-grants `ALL` on every table to `anon`/`authenticated` through
    default privileges. `restore.sh` revokes and re-applies the dump's ACLs (ADR-014); never restore with plain
    `pg_restore` into a Supabase database.
+12. n8n 3.4.4 (pinned by digest) was verified locally: it starts with a read-only root filesystem and all
+   capabilities dropped, and `/healthz` returns `{"status":"ok"}`; our client's health check passes against it. It
+   needs `N8N_LISTEN_ADDRESS=0.0.0.0` where IPv6 is unavailable, and refuses to start if `N8N_ENCRYPTION_KEY`
+   differs from the key stored in its volume. Webhook signature verification inside an n8n workflow is not tested
+   (no workflow exists).
+13. Supabase: the direct database host is IPv6-only by default and the transaction pooler (6543) cannot keep
+   prepared statements. Use the session pooler; the backend disables asyncpg's statement cache on port 6543.
+   Applying the migrations to a real Supabase project has not been done yet (no project).

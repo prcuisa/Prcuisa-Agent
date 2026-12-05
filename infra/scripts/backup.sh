@@ -2,7 +2,8 @@
 # Logical backup of the application data: the `public` schema (schema, data, RLS policies, grants) plus the
 # rows of auth.users that public.users references. Complements, does not replace, Supabase's own backups/PITR.
 #
-#   BACKUP_DATABASE_URL  direct Postgres connection (not the pooler), e.g. postgresql://postgres:...@db.<ref>.supabase.co:5432/postgres
+#   BACKUP_DATABASE_URL  session pooler (port 5432) or direct connection, NOT the transaction pooler (6543), e.g.
+#                        postgresql://postgres.<ref>:...@aws-0-<region>.pooler.supabase.com:5432/postgres
 #   BACKUP_DIR           where backups go (default ./backups), created with mode 700
 #   BACKUP_KEEP_DAYS     prune backups older than this (default 14)
 #   BACKUP_GPG_RECIPIENT optional: encrypt the backup to this GPG key and delete the plaintext

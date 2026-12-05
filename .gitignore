@@ -27,3 +27,6 @@ next-env.d.ts
 # Test output
 test-results/
 playwright-report/
+
+# Deploy state (per server)
+infra/.deploy/
