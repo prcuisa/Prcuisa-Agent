@@ -38,4 +38,5 @@ class ModelProvider(Protocol):
     name: str
 
     async def complete(self, *, model_id: str, system: str, messages: tuple[Message, ...],
-                       max_tokens: int, effort: str | None) -> ProviderResponse: ...
+                       max_tokens: int, effort: str | None,
+                       json_schema: dict | None = None) -> ProviderResponse: ...

@@ -20,12 +20,34 @@ services:
     env_file: [.env]
     environment:
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in infra/.env}@redis:6379/0
+      WORKER_EMBEDDED: "false"      # the worker service below runs tasks and Telegram processing
     read_only: true
     tmpfs: [/tmp]
     volumes: [hermes_data:/data/hermes]
     networks: [edge, data]
     depends_on:
       redis: {condition: service_healthy}
+    mem_limit: 1g
+    cpus: 1.5
+    pids_limit: 256
+
+  worker:
+    <<: *hardening
+    image: prcuisa/backend:${PRCUISA_VERSION:-dev}
+    command: ["python", "-m", "app.worker"]
+    env_file: [.env]
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in infra/.env}@redis:6379/0
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: [hermes_data:/data/hermes]
+    networks: [edge, data]          # edge: outbound to Anthropic, Telegram, Supabase; no published ports
+    depends_on:
+      redis: {condition: service_healthy}
+      api: {condition: service_started}
+    healthcheck:
+      disable: true                 # no HTTP server; Docker restarts it if the process exits
+    stop_grace_period: 90s          # lets in-flight turns finish
     mem_limit: 1g
     cpus: 1.5
     pids_limit: 256

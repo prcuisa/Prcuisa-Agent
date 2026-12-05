@@ -19,7 +19,8 @@ class DirectClaudeRuntime:
             req.ctx,
             ModelRequest(tier=a.tier, system=a.system_prompt,
                          messages=(*req.history, Message("user", req.user_message)),
-                         max_tokens=req.max_tokens, model_id_override=a.model_id_override),
+                         max_tokens=req.max_tokens, model_id_override=a.model_id_override,
+                         json_schema=req.json_schema),
             agent_budget=a.budget)
         text = r.text if not r.refused else (
             "I can't help with that request." + (f" (declined: {r.refusal_category})" if r.refusal_category else ""))

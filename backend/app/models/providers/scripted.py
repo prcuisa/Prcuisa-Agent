@@ -16,9 +16,9 @@ class ScriptedProvider:
     name: str = "scripted"
     calls: list[dict] = field(default_factory=list)
 
-    async def complete(self, *, model_id, system, messages, max_tokens, effort) -> ProviderResponse:
+    async def complete(self, *, model_id, system, messages, max_tokens, effort, json_schema=None) -> ProviderResponse:
         self.calls.append({"model_id": model_id, "system": system, "messages": messages,
-                           "max_tokens": max_tokens, "effort": effort})
+                           "max_tokens": max_tokens, "effort": effort, "json_schema": json_schema})
         out = self.responder(model_id, system, messages)
         if isinstance(out, ProviderError):
             raise out

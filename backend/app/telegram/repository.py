@@ -25,6 +25,11 @@ class TelegramRepository:
                ON CONFLICT (agent_id, update_id) DO NOTHING RETURNING true""",
             organization_id, agent_id, update_id) is True
 
+    async def is_processed(self, agent_id: UUID, update_id: int) -> bool:
+        return bool(await self._pool.fetchval(
+            "SELECT processed_at IS NOT NULL FROM public.telegram_updates WHERE agent_id = $1 AND update_id = $2",
+            agent_id, update_id))
+
     async def mark_processed(self, agent_id: UUID, update_id: int) -> None:
         await self._pool.execute(
             "UPDATE public.telegram_updates SET processed_at = now() WHERE agent_id = $1 AND update_id = $2",

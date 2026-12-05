@@ -22,7 +22,7 @@ log = get_logger("telegram_setup")
 
 async def build_gateway(settings: Settings, pool: asyncpg.Pool | None, redis: Redis | None,
                         definitions: Mapping[str, AgentDefinition], services=None,
-                        environ: Mapping[str, str] | None = None) -> tuple[TelegramGateway | None, list[BotStatus]]:
+                        environ: Mapping[str, str] | None = None, queue=None) -> tuple[TelegramGateway | None, list[BotStatus]]:
     bots, statuses = load_bots(definitions, environ)
     for st in statuses:
         if st.state not in ("configured", "missing_token"):
@@ -51,6 +51,7 @@ async def build_gateway(settings: Settings, pool: asyncpg.Pool | None, redis: Re
         limiter=TokenBucketLimiter(redis, per_minute=settings.telegram_rate_limit_per_minute,
                                    burst=settings.telegram_rate_limit_burst),
         organization_id=org, agent_ids=agent_ids, services=services, tz=settings.timezone,
-        max_body_bytes=settings.telegram_max_body_bytes, reply_max_chunks=settings.telegram_reply_max_chunks)
+        max_body_bytes=settings.telegram_max_body_bytes, reply_max_chunks=settings.telegram_reply_max_chunks,
+        queue=queue)
     log.info("telegram_enabled", bots=sorted(bots), agent_services=services is not None)
     return gw, statuses

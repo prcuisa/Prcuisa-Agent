@@ -10,6 +10,13 @@ services:
       CORS_ORIGINS: http://localhost:3000
     depends_on:
       db: {condition: service_healthy}
+  worker:
+    env_file: !reset []
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql://postgres:localdev@db:5432/prcuisa
+    depends_on:
+      db: {condition: service_healthy}
   db:
     image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
     environment: {POSTGRES_PASSWORD: localdev, POSTGRES_DB: prcuisa}

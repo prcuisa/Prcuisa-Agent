@@ -35,6 +35,7 @@ class ModelRequest:
     max_tokens: int = 4096
     model_id_override: str | None = None     # per-agent override from the registry
     allow_tier_fallback: bool = True         # may step down a tier when the model is unavailable
+    json_schema: dict | None = None          # structured output (output_config.format); validated by the caller
 
 
 @dataclass(frozen=True)

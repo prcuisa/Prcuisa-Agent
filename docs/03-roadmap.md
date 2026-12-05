@@ -92,3 +92,28 @@ Known limitation: background processing is in-process until Phase 4.
 
 Next: **Phase 4** — orchestration: durable Redis Streams worker (taking over Telegram processing), task engine,
 Arthur's delegation, dependencies, retries, cancellation, memory and approvals.
+
+### 2026-12-05 — Phase 4 complete (live inference blocked on API key)
+| Milestone | Result | Evidence |
+|---|---|---|
+| M4.1 Task engine | Done | Guarded state transitions with a `task_events` trail, claim with a lease, stages plan/execute/wait/consolidate (migration 000004) |
+| M4.2 Redis Streams worker | Done | Consumer group, bounded concurrency, ack after the handler returns, `XAUTOCLAIM` takeover, sweep for backoff/lost messages/expired leases. Separate `worker` container in Compose |
+| M4.3 Delegation | Done | Arthur plans via structured output. Validated (allowed team, 1–6 subtasks, acyclic, depth ≤ 5, ≤ 20 tasks per tree). Subtasks are created atomically with the parent's move to `wait` |
+| M4.4 Dependencies | Done | Dependents start when their inputs complete and are cancelled when an input fails. Results reach the next agent as DATA |
+| M4.5 Retries + limits | Done | Exponential backoff for retryable errors. BLOCKED for budget/limits/paused. Execution limit, task and tree cost limits |
+| M4.6 Cancellation | Done | Cancels the whole subtree. Running results are discarded through the version check. `/cancel` in Telegram |
+| M4.7 Memory | Done | Agent, company and task scopes, checked against grants (company memory is Arthur-only). Full-text retrieval (no pgvector, since no embedding model is chosen). Private memory isolated unless shared |
+| M4.8 Approvals | Done | Hash-bound, single use, expiring. Only for granted approval tools. CEO notified, decides in Telegram. **No executors yet** (stated in the bot reply) |
+| M4.9 Telegram integration | Done | Messages to Arthur become tasks (deduped per update). Ack and final report go to the chat. `/tasks /task /cancel /approvals /approve /reject` (CEO only) |
+
+Total: 157 backend tests passing (17 engine E2E with a scripted model, 4 Telegram→queue→worker→engine E2E), ruff
+clean. Compose stack verified with the worker as its own container: a webhook update was queued and processed by
+the worker container, no token or secret appeared in the logs.
+
+Blocked: live runs (`ANTHROPIC_API_KEY`), live bots (tokens + VPS).
+
+Known limitations: approved actions are not executed (no integrations). The atomic budget reservation is not
+done yet (bounded by the tree cost limit). A worker can repeat a turn that runs longer than the reclaim timeout.
+
+Next: **Phase 5** — dashboard sections backed by the API (tasks, agents, approvals, memory, usage) with realtime
+updates.

@@ -26,7 +26,7 @@ AIAgent` succeeds.
 | Telegram Bot API | `setWebhook` (`secret_token`, `allowed_updates=["message"]`, `drop_pending_updates`, `max_connections`), `deleteWebhook`, `getMe`, `getWebhookInfo`, `setMyCommands`, `sendMessage` (plain text, `reply_parameters`, `link_preview_options`), `sendChatAction` | Fake Bot API server: client, gateway and onboarding CLI tests. Webhook path tested through Nginx in the local stack | Works against the fake server. **Live blocked: no bot tokens.** Run `python -m app.cli.telegram_setup --check` once tokens exist |
 | Supabase Postgres | Standard Postgres 15+; RLS; `auth.uid()`; `auth.jwt()` | Local PG16 with auth shim | Cloud project **blocked** |
 | Supabase Auth (MFA/TOTP, `aal` claim) | JWT verification in API (HS256 legacy secret or JWKS) | Unit tests with locally signed JWTs | Cloud **blocked** |
-| Redis 7 | Streams, `SET NX EX`, token bucket via Lua | Local redis-server | OK |
+| Redis 7 | Streams + consumer groups (`XADD`, `XREADGROUP`, `XACK`, `XAUTOCLAIM`), token bucket via Lua | Local redis-server; worker verified in the Compose stack | OK |
 | n8n | Outbound webhooks signed with HMAC; health via `/healthz` | Client + tests with mock server | **Blocked: no instance URL / secret** |
 | Docker Engine / Compose | Compose spec v2 | Local daemon | OK |
 
@@ -40,10 +40,14 @@ AIAgent` succeeds.
    `enabled_toolsets=None`, auto-approved dangerous commands, OpenRouter/Nous auxiliary calls, request dumps on disk,
    and conversation previews in a process-wide log.
 5. Budget checks are not atomic across concurrent runs. Two runs that start together can each pass the check and
-   overshoot by at most one worst-case reservation each. A Postgres advisory-lock reservation is planned for Phase 4.
+   overshoot by at most one worst-case reservation each. The task-tree cost limit added in Phase 4 bounds this per
+   request. An atomic reservation is still open and is tracked for Phase 6 (cost controls).
 6. The Anthropic SDK 0.87 beta response type lacks `stop_details`, so the refusal category is read from `model_extra`.
-7. Telegram background processing is in-process until Phase 4. An update in flight during a restart is lost, but it
-   stays visible as unprocessed.
+7. Telegram updates go through the Redis worker. Delivery is at least once, and an update that has already been
+   processed is skipped. If one turn runs longer than `WORKER_RECLAIM_IDLE_S` (20 min by default), a second worker
+   could reclaim and repeat it. Without Redis, the gateway falls back to in-process handling.
+9. Structured outputs (`output_config.format`) are tested only against the fake Anthropic transport (the request
+   shape). The live check with a real key is still pending.
 8. Nginx does not restrict `/telegram/webhook/` to Telegram's IP ranges (149.154.160.0/20, 91.108.4.0/22). Behind
    Cloudflare that is only reliable once real client IPs are restored. The per-bot secret is the control that
    matters; IP filtering can be added in Phase 7.

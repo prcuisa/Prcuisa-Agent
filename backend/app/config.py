@@ -56,6 +56,17 @@ class Settings(BaseSettings):
     # execution environment exists (Phase 6).
     hermes_allow_workspace_tools: bool = False
 
+    # Task engine + worker (Phase 4)
+    worker_embedded: bool = True                    # run the worker loop inside the API process
+    worker_concurrency: int = Field(default=4, ge=1, le=64)
+    worker_sweep_interval_s: float = Field(default=5.0, ge=0.5, le=300)
+    worker_reclaim_idle_s: float = Field(default=1200.0, ge=30, le=86400)
+    task_tree_cost_limit_usd: float = Field(default=2.0, ge=0.01, le=1000)   # per CEO request, all subtasks
+    task_subtask_cost_limit_usd: float = Field(default=0.75, ge=0.01, le=1000)
+    task_max_tree_tasks: int = Field(default=20, ge=2, le=200)
+    task_retry_base_s: float = Field(default=10.0, ge=0.0, le=3600)
+    approval_ttl_hours: int = Field(default=72, ge=1, le=720)
+
     # Global cost guard rails (USD)
     org_daily_budget_usd: float = 20.0
     org_monthly_budget_usd: float = 400.0

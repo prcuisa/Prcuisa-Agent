@@ -1,6 +1,8 @@
 """Telegram webhook endpoint: POST /telegram/webhook/{agent_slug}."""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -36,12 +38,13 @@ async def webhook(slug: str, request: Request) -> JSONResponse:
 
     try:
         update = TgUpdate.model_validate_json(bytes(body))
-    except ValidationError as exc:
+        raw = json.loads(bytes(body))
+    except (ValidationError, ValueError) as exc:
         # Authenticated as Telegram, so answer 200: a non-2xx makes Telegram redeliver the same bad update.
-        log.warning("telegram_bad_update", agent=slug, errors=exc.error_count())
+        log.warning("telegram_bad_update", agent=slug, error=type(exc).__name__)
         return JSONResponse({"ok": True, "ignored": "invalid update"})
 
     if not await gw.accept(slug, update):
         return JSONResponse({"ok": True, "duplicate": True})
-    gw.schedule(slug, update)
+    await gw.dispatch(slug, update, raw)
     return JSONResponse({"ok": True})

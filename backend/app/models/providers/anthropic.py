@@ -29,15 +29,20 @@ class AnthropicProvider:
         self._fallbacks = server_fallbacks
 
     async def complete(self, *, model_id: str, system: str, messages: tuple[Message, ...],
-                       max_tokens: int, effort: str | None) -> ProviderResponse:
+                       max_tokens: int, effort: str | None, json_schema: dict | None = None) -> ProviderResponse:
         kwargs: dict = {
             "model": model_id,
             "max_tokens": max_tokens,
             "system": system,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
         }
+        output_config: dict = {}
         if effort:
-            kwargs["output_config"] = {"effort": effort}
+            output_config["effort"] = effort
+        if json_schema:
+            output_config["format"] = {"type": "json_schema", "schema": json_schema}
+        if output_config:
+            kwargs["output_config"] = output_config
         try:
             if self._fallbacks != "off":
                 resp = await self._client.beta.messages.create(

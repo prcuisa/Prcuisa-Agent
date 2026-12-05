@@ -40,6 +40,8 @@ class TurnInput:
     request_id: str | None = None
     actor_user_id: UUID | None = None
     max_tokens: int = 4096
+    json_schema: dict | None = None         # structured output: forces the direct runtime (Hermes cannot enforce it)
+    persist: bool = True                    # False: caller writes the human-facing exchange to the session itself
 
 
 class AgentRunner:
@@ -74,13 +76,13 @@ class AgentRunner:
             raise
 
         history = await self._sessions.history(agent.id, t.session_id, limit=self._history_limit) if t.session_id else ()
-        runtime = self.select_runtime(agent)
+        runtime = self._direct if t.json_schema else self.select_runtime(agent)
         run_id = await self._runs.start(t.organization_id, agent.id, runtime.name, task_id=t.task_id,
                                         session_id=t.session_id, request_id=t.request_id)
         ctx = CallContext(organization_id=t.organization_id, agent_id=agent.id, task_id=t.task_id, run_id=run_id,
                           request_id=t.request_id, agent_slug=agent.slug)
         req = AgentRunRequest(ctx=ctx, agent=agent, user_message=t.user_message, history=history,
-                              max_tokens=t.max_tokens)
+                              max_tokens=t.max_tokens, json_schema=t.json_schema)
         start = time.perf_counter()
         warnings: list[str] = []
         try:
@@ -110,7 +112,7 @@ class AgentRunner:
         await self._runs.finish(run_id, "succeeded" if result.completed else "failed", runtime=result.runtime,
                                 duration_ms=result.duration_ms, error=result.error)
         await self._runs.touch_agent(agent.id)
-        if t.session_id:
+        if t.session_id and t.persist:
             await self._sessions.append(t.organization_id, agent.id, t.session_id, "user", t.user_message, t.task_id)
             if result.text:
                 await self._sessions.append(t.organization_id, agent.id, t.session_id, "assistant", result.text,

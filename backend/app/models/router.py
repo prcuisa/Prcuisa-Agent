@@ -109,7 +109,8 @@ class ModelRouter:
                 try:
                     resp = await self._provider.complete(
                         model_id=model_id, system=req.system, messages=req.messages,
-                        max_tokens=req.max_tokens, effort=self._cfg.tier_effort.get(tier))
+                        max_tokens=req.max_tokens, effort=self._cfg.tier_effort.get(tier),
+                        json_schema=req.json_schema)
                 except ProviderError as exc:
                     dur = int((time.perf_counter() - start) * 1000)
                     last_error = exc

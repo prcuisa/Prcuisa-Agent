@@ -138,11 +138,54 @@ log values are scanned for token-shaped strings, and client errors never include
 container confirmed that neither the token nor the secret appeared in the logs.
 
 ## ADR-006 — Task engine on Postgres (source of truth) + Redis (queue)
-**Accepted.** Task state lives in Postgres (`tasks`, `task_events`). Redis Streams with consumer groups carry
-work items (`XADD` / `XREADGROUP` / `XACK`, with `XAUTOCLAIM` for crashed workers). If Redis loses data, the queue
-can be rebuilt from `tasks WHERE status IN ('QUEUED','ASSIGNED')`. State transitions are validated by an explicit
-transition table and an optimistic `version` column. Loop limits (delegation depth, executions, retries, runtime,
-cost) are enforced in code and backed by DB `CHECK` constraints.
+**Accepted. Implemented in Phase 4** (`backend/app/orchestration/`).
+
+Postgres holds all task state in `tasks` and `task_events`. Redis Streams with a consumer group carry only IDs:
+the `prcuisa:tasks` stream for task work and the `prcuisa:telegram` stream for accepted Telegram updates. Every
+state change is a guarded `UPDATE`: it checks the expected status (and the claimed `version` for running tasks)
+and writes a `task_events` row in the same transaction. A duplicated or redelivered message is therefore harmless.
+
+- **Claim:** a task moves `QUEUED → IN_PROGRESS` only when all of these hold:
+  - its stage is not `wait`;
+  - its backoff (`not_before`) has passed;
+  - `execution_count < max_executions`;
+  - every dependency is `COMPLETED`.
+
+  The claim sets a lease of `max_runtime_seconds + 60`.
+- **Stages** (`tasks.stage`, migration 000004):
+  - `plan`: Arthur either answers or delegates. The structured output is checked: allowed agents only, 1–6
+    subtasks, unique keys, an acyclic dependency graph, depth ≤ 5, and at most 20 tasks per tree.
+  - `execute`: a specialist does the work.
+  - `wait`: the parent waits for its subtasks.
+  - `consolidate`: Arthur merges the results. The parent is resumed exactly once, by a guarded `UPDATE`, when
+    every child has settled (`COMPLETED`, `FAILED`, `CANCELLED` or `BLOCKED`).
+- **Dependencies:** when a subtask completes, the queued siblings whose dependencies are now all met are
+  enqueued. When a subtask fails, is blocked or is cancelled, the siblings that depend on it (directly or
+  transitively) are cancelled with a reason, and Arthur reports them.
+- **Failure policy:**
+  - Retried with exponential backoff (`TASK_RETRY_BASE_S × 2^n`), up to `max_retries` and never beyond
+    `max_executions`: model/provider errors, timeouts, invalid structured output, and expired leases (a worker
+    died).
+  - `BLOCKED` for a human: exhausted budgets, run limits, paused agents, and the task-tree cost limit
+    (`TASK_TREE_COST_LIMIT_USD` per CEO request; each subtask also gets its own limit).
+  - `FAILED`: refusals and permission problems.
+- **Cancellation:** `cancel_tree` cancels a task and every unfinished descendant with a recursive CTE, which bumps
+  their versions. A worker still running one of them then fails its guarded update and discards the result.
+- **Worker:** consumes both streams with bounded concurrency. It acknowledges a message once the handler returns,
+  and uses `XAUTOCLAIM` to take over messages a dead consumer never acknowledged.
+- **Sweep** (every few seconds): re-enqueues tasks whose backoff has passed or whose queue message was lost (`QUEUED`
+  for more than 2 minutes), retries tasks with expired leases, and expires approvals.
+- **Recovery:** if Redis loses data, the sweep rebuilds the queue from Postgres.
+- **Where it runs:** in Compose the worker is its own container and the API sets `WORKER_EMBEDDED=false`. A
+  single-process deploy can keep the worker inside the API.
+
+**Structured outputs:** plans and work results use `output_config.format` (JSON schema). This forces the direct
+runtime for those calls, because Hermes cannot enforce a schema. Limits that JSON schema cannot express are checked
+in Pydantic, and a violation is a retryable failure.
+
+**Prompt-injection posture:** results from other subtasks and stored memories reach the model inside `<result>`
+and `<memory>` blocks marked as DATA. Closing tags inside that content are neutralised so it cannot break out of
+its block.
 
 ## ADR-007 — Supabase Postgres, RLS everywhere, backend uses a privileged connection
 **Accepted.**
@@ -159,10 +202,23 @@ cost) are enforced in code and backed by DB `CHECK` constraints.
   Postgres full-text search plus recency/importance scoring until then.
 
 ## ADR-008 — Approvals bound to a payload hash, single use, expiring
-**Accepted.** `action_hash = sha256(canonical_json({action_type, target, payload, requested_by_agent, task_id}))`.
-Execution requires an `APPROVED`, unexpired, unconsumed approval whose stored hash equals the hash of the action
-about to execute. Consumption is an atomic `UPDATE ... WHERE consumed_at IS NULL RETURNING`. Any change to the
-payload produces a different hash and therefore needs a new approval.
+**Accepted. Implemented in Phase 4** (`app/orchestration/approvals.py`).
+
+`action_hash = sha256(canonical_json({org, agent, task, action, payload}))`. Executing an action requires an
+approval that is `APPROVED`, unexpired, unconsumed, and whose stored hash equals the hash of the action about to
+run. Consumption is an atomic `UPDATE ... WHERE consumed_at IS NULL RETURNING`. Any change to the payload produces
+a different hash, so it needs a new approval.
+
+- **Who may request:** an agent may only request approval for a tool its YAML grants with
+  `requires_approval: true` (for example Echo → `content.publish`). The other route is `decision.request`, for
+  agents holding `approvals.request` (Arthur). Any other request is denied and audited.
+- **Notification and decision:** the CEO is told through Arthur's bot and decides with `/approve <id>` or
+  `/reject <id> <reason>`. A decision is accepted once and only before expiry (72 h by default). The decider's
+  Telegram ID is recorded, and pending approvals expire in the sweep.
+- **Execution:** **no action executors exist yet**, because the publishing, deployment and other integrations are
+  not built. An approved action is therefore recorded with
+  `execution_result = {"executed": false, "reason": "no executor ..."}`, and the bot tells the CEO that nothing
+  was performed. Executors arrive with each integration and must call `consume()`.
 
 ## ADR-009 — Dashboard auth: Supabase Auth + MFA (TOTP), roles in our tables
 **Accepted.** Roles: `owner` (CEO), `admin`, `viewer`. Administrative actions (approve, pause agent, edit prompts,

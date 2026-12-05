@@ -42,6 +42,9 @@ uv run python -m app.cli.telegram_setup --check
 uv run python -m app.cli.telegram_setup --register --yes
 uv run python -m app.cli.telegram_setup --check --record     # store status in agent_channels
 
+# Worker (tasks + Telegram processing); in Compose it is the `worker` service
+uv run python -m app.worker
+
 # Full stack (API + Redis + local Postgres + Nginx on :8080)
 cd ../infra
 export REDIS_PASSWORD=$(openssl rand -hex 16)

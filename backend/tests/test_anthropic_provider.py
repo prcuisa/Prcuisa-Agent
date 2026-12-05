@@ -80,3 +80,14 @@ def test_ambient_base_url_and_missing_key(monkeypatch):
     assert str(p._client.base_url).startswith("https://api.anthropic.com")
     with pytest.raises(ProviderAuthError):
         AnthropicProvider(api_key="", base_url="https://api.anthropic.com")
+
+
+async def test_structured_output_schema_sent_in_output_config():
+    seen = []
+    schema = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"], "additionalProperties": False}
+    for fallbacks in ("default", "off"):
+        p = provider(lambda req: httpx.Response(200, json=OK_BODY), fallbacks=fallbacks, seen=seen)
+        await p.complete(model_id="claude-opus-5-5", system="sys", messages=(Message("user", "hi"),),
+                         max_tokens=100, effort="medium", json_schema=schema)
+        body = json.loads(seen[-1].content)
+        assert body["output_config"] == {"effort": "medium", "format": {"type": "json_schema", "schema": schema}}

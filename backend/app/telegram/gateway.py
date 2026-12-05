@@ -8,8 +8,11 @@ Processing:
   text) -> mark processed.
 
 Turns for the same chat on the same bot are serialised with a lock, so a fast second message cannot interleave
-with the first reply. That lock is per process; the durable Redis Streams worker (Phase 4) replaces the in-process
-background task.
+with the first reply.
+
+Phase 4: when a work queue is configured, accepted updates go to the Redis Streams worker (durable, at-least-
+once; an already-processed update is skipped). Without Redis they are processed in-process as before. Messages to
+the coordinator (Arthur) become tasks in the task engine when it is available.
 """
 from __future__ import annotations
 
@@ -45,7 +48,16 @@ COMMANDS: list[tuple[str, str]] = [
     ("pause", "Pause this agent (CEO only)"),
     ("resume", "Resume this agent (CEO only)"),
 ]
-ADMIN_COMMANDS = frozenset({"pause", "resume"})
+COORDINATOR_COMMANDS: list[tuple[str, str]] = [
+    ("tasks", "Recent tasks and their status (CEO only)"),
+    ("task", "Details of one task: /task <id> (CEO only)"),
+    ("cancel", "Cancel a task and its subtasks: /cancel <id> (CEO only)"),
+    ("approvals", "Pending approvals (CEO only)"),
+    ("approve", "Approve: /approve <id> (CEO only)"),
+    ("reject", "Reject: /reject <id> <reason> (CEO only)"),
+]
+ADMIN_COMMANDS = frozenset({"pause", "resume", "tasks", "task", "cancel", "approvals", "approve", "reject"})
+COORDINATOR_ONLY = frozenset(c for c, _ in COORDINATOR_COMMANDS)
 
 
 @dataclass(frozen=True)
@@ -78,11 +90,13 @@ class TelegramGateway:
                  definitions: Mapping[str, AgentDefinition], repo: TelegramRepository, audit: AuditSink,
                  policy: AccessPolicy, limiter: TokenBucketLimiter, organization_id: UUID,
                  agent_ids: Mapping[str, UUID], services=None, tz: str = "Asia/Jakarta",
-                 max_body_bytes: int = 1_000_000, reply_max_chunks: int = 8):
+                 max_body_bytes: int = 1_000_000, reply_max_chunks: int = 8, queue=None, engine=None,
+                 coordinator_slug: str = "arthur"):
         self.bots, self._clients, self._defs = dict(bots), dict(clients), definitions
         self._repo, self._audit, self._policy, self._limiter = repo, audit, policy, limiter
         self.organization_id, self._agent_ids, self._services, self._tz = organization_id, dict(agent_ids), services, tz
         self.max_body_bytes, self._max_chunks = max_body_bytes, reply_max_chunks
+        self.queue, self.engine, self._coordinator = queue, engine, coordinator_slug
         self._locks: dict[tuple[str, int], asyncio.Lock] = {}
         self._tasks: set[asyncio.Task] = set()
 
@@ -96,6 +110,16 @@ class TelegramGateway:
     async def accept(self, slug: str, update: TgUpdate) -> bool:
         """Record the update. False if it was already seen (Telegram redelivery)."""
         return await self._repo.claim_update(self.organization_id, self._agent_ids[slug], update.update_id)
+
+    async def dispatch(self, slug: str, update: TgUpdate, raw: dict) -> None:
+        """Hand an accepted update to the worker queue, or process it in-process if there is no queue."""
+        if self.queue is not None:
+            try:
+                await self.queue.enqueue_telegram(slug, raw)
+                return
+            except Exception as exc:
+                log.warning("telegram_enqueue_failed", agent=slug, error=type(exc).__name__)
+        self.schedule(slug, update)
 
     def schedule(self, slug: str, update: TgUpdate) -> None:
         task = asyncio.create_task(self.process(slug, update))
@@ -116,6 +140,9 @@ class TelegramGateway:
     async def process(self, slug: str, update: TgUpdate) -> None:
         agent_id = self._agent_ids[slug]
         try:
+            if await self._repo.is_processed(agent_id, update.update_id):
+                log.info("telegram_update_skipped", agent=slug, update_id=update.update_id, reason="already processed")
+                return
             msg = update.message
             if msg is None or msg.text is None:
                 log.info("telegram_update_ignored", agent=slug, update_id=update.update_id, reason="not a text message")
@@ -148,6 +175,9 @@ class TelegramGateway:
         await self._agent_turn(slug, update, msg)
 
     async def _agent_turn(self, slug: str, update: TgUpdate, msg: TgMessage) -> None:
+        if slug == self._coordinator and self.engine is not None:
+            await self._submit_task(slug, update, msg)
+            return
         if self._services is None:
             await self._reply(slug, msg, "I can't answer yet: the AI model provider is not configured on the server.")
             return
@@ -178,17 +208,35 @@ class TelegramGateway:
                 text = result.text
         await self._reply(slug, msg, text)
 
-    async def _command(self, slug: str, agent_id: UUID, msg: TgMessage, name: str, _args: str) -> None:
+    async def _submit_task(self, slug: str, update: TgUpdate, msg: TgMessage) -> None:
+        session_id = await self._services.sessions.get_or_create(self.organization_id, self._agent_ids[slug],
+                                                                 str(msg.chat.id))
+        await self._clients[slug].send_chat_action(msg.chat.id)
+        await self.engine.submit(msg.text, dedupe_key=f"tg:{slug}:{update.update_id}", origin={
+            "channel": "telegram", "bot": slug, "chat_id": msg.chat.id, "message_id": msg.message_id,
+            "session_id": str(session_id), "telegram_user_id": msg.from_.id})
+
+    async def _command(self, slug: str, agent_id: UUID, msg: TgMessage, name: str, args: str) -> None:
         d = self._defs[slug]
         user_id = msg.from_.id
         if name in ADMIN_COMMANDS and not self._policy.is_admin(user_id):
             await self._audit_admin(slug, agent_id, user_id, name, "denied")
             await self._reply(slug, msg, "Only the CEO can do that.")
             return
+        if name in COORDINATOR_ONLY:
+            if slug != self._coordinator:
+                text = f"Use {self._defs[self._coordinator].name}'s bot for /{name}."
+            elif self.engine is None:
+                text = "The task engine is not running on the server (AI model provider or database not configured)."
+            else:
+                text = await self._coordinator_command(slug, agent_id, user_id, name, args)
+            await self._reply(slug, msg, text)
+            return
         if name == "start":
             text = f"Hi, I'm {d.name}, {d.position} at PRCUISA Labs.\n\n{d.summary}\n\nSend me a message, or /help."
         elif name == "help":
-            text = "Commands:\n" + "\n".join(f"/{c} - {desc}" for c, desc in COMMANDS)
+            cmds = COMMANDS + (COORDINATOR_COMMANDS if slug == self._coordinator else [])
+            text = "Commands:\n" + "\n".join(f"/{c} - {desc}" for c, desc in cmds)
         elif name == "whoami":
             text = f"Your Telegram user ID is {user_id}."
         elif name == "reset":
@@ -204,6 +252,56 @@ class TelegramGateway:
         else:
             text = "Unknown command. Send /help for the list."
         await self._reply(slug, msg, text)
+
+    async def _coordinator_command(self, slug: str, agent_id: UUID, user_id: int, name: str, args: str) -> str:
+        eng = self.engine
+        if name == "tasks":
+            roots = await eng.repo.recent_roots(self.organization_id, 10)
+            if not roots:
+                return "No tasks yet."
+            return "Recent tasks:\n" + "\n".join(f"{t.short_id}  {t.status:<11} {t.title[:60]}" for t in roots)
+        if name == "approvals":
+            pending = await eng.approvals.pending(self.organization_id)
+            if not pending:
+                return "No pending approvals."
+            return "Pending approvals:\n" + "\n".join(
+                f"{a.short_id}  {a.risk_level:<8} {a.agent_slug}: {a.action_type} - {a.summary[:80]}" for a in pending)
+        ident, _, rest = args.partition(" ")
+        if not ident:
+            return f"Usage: /{name} <id>" + (" <reason>" if name == "reject" else "")
+        if name in ("task", "cancel"):
+            matches = await eng.repo.resolve_prefix(self.organization_id, ident)
+            if len(matches) != 1:
+                return "No task with that id." if not matches else "That id is ambiguous; use more characters."
+            if name == "task":
+                return await self._task_detail(matches[0])
+            cancelled = await eng.cancel(matches[0], actor="user")
+            await self._audit_admin(slug, agent_id, user_id, name, "success")
+            return f"Cancelled {len(cancelled)} task(s)." if cancelled else "That task has already finished."
+        matches = await eng.approvals.resolve_prefix(self.organization_id, ident)
+        if len(matches) != 1:
+            return "No approval with that id." if not matches else "That id is ambiguous; use more characters."
+        decided = await eng.approvals.decide(approval_id=matches[0], approve=name == "approve",
+                                             telegram_user_id=user_id, note=rest.strip() or None)
+        await self._audit.write(AuditEvent(
+            organization_id=self.organization_id, actor_type="user", action=f"approval.{name}",
+            result="success" if decided else "failure", agent_id=agent_id, target_type="approval",
+            target_id=str(matches[0]), detail={"telegram_user_id": user_id}))
+        if decided is None:
+            return "That approval is no longer pending (already decided or expired)."
+        if name == "reject":
+            return f"Rejected {decided.short_id}: {decided.action_type}."
+        return (f"Approved {decided.short_id}: {decided.action_type}.\nNote: no executor is connected for this action "
+                "yet, so nothing was performed automatically.")
+
+    async def _task_detail(self, task_id: UUID) -> str:
+        t = await self.engine.repo.get(task_id)
+        lines = [f"{t.short_id} {t.status} ({t.stage}) - {t.title}", f"Cost: ${t.cost_spent_usd:.4f} of ${t.cost_limit_usd}"]
+        if t.error:
+            lines.append(f"Error: {t.error[:300]}")
+        for c in await self.engine.repo.children(task_id):
+            lines.append(f"  {c.short_id} {c.status:<11} {c.agent_slug}: {c.title[:60]}")
+        return "\n".join(lines)
 
     async def _status_text(self, slug: str, agent_id: UUID) -> str:
         d = self._defs[slug]
@@ -227,10 +325,13 @@ class TelegramGateway:
             detail={"telegram_user_id": user_id}))
 
     async def _reply(self, slug: str, msg: TgMessage, text: str) -> None:
+        await self.send_text(slug, msg.chat.id, text, reply_to=msg.message_id)
+
+    async def send_text(self, slug: str, chat_id: int, text: str, *, reply_to: int | None = None) -> None:
         client = self._clients[slug]
         for i, chunk in enumerate(split_message(text, max_chunks=self._max_chunks)):
             try:
-                await client.send_message(msg.chat.id, chunk, reply_to_message_id=msg.message_id if i == 0 else None)
+                await client.send_message(chat_id, chunk, reply_to_message_id=reply_to if i == 0 else None)
             except TelegramAPIError as exc:
                 log.error("telegram_send_failed", agent=slug, error=exc.description, code=exc.error_code)
                 raise

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -29,12 +30,21 @@ async def lifespan(app: FastAPI):
         app.state.services = build_services(settings, pool, app.state.agent_definitions)
     else:
         log.warning("agent_services_disabled", reason="DATABASE_URL and ANTHROPIC_API_KEY are both required")
-    from app.telegram.setup import build_gateway
-    app.state.telegram, app.state.telegram_bots = await build_gateway(
-        settings, pool, redis.get_redis(), app.state.agent_definitions, app.state.services)
+    from app.orchestration.bootstrap import bootstrap
+    rt = await bootstrap(settings, pool, redis.get_redis() if pool is not None else None,
+                         app.state.agent_definitions, app.state.services)
+    app.state.telegram, app.state.telegram_bots, app.state.engine = rt.telegram, rt.telegram_bots, rt.engine
+    worker_task, stop = None, asyncio.Event()
+    worker = rt.worker(settings) if settings.worker_embedded else None
+    if worker is not None:
+        worker_task = asyncio.create_task(worker.run(stop))
     log.info("startup", environment=settings.environment, agents=len(app.state.agent_definitions),
-             agent_services=app.state.services is not None, telegram=app.state.telegram is not None)
+             agent_services=app.state.services is not None, telegram=rt.telegram is not None,
+             task_engine=rt.engine is not None, embedded_worker=worker is not None)
     yield
+    stop.set()
+    if worker_task is not None:
+        await asyncio.wait_for(worker_task, timeout=90)
     if app.state.telegram is not None:
         await app.state.telegram.aclose()
     await db.close_pool()

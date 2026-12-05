@@ -19,6 +19,7 @@ class AgentRunRequest:
     user_message: str
     history: tuple[Message, ...] = ()
     max_tokens: int = 4096
+    json_schema: dict | None = None
 
 
 @dataclass
