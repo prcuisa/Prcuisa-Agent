@@ -87,6 +87,8 @@ class Settings(BaseSettings):
     supabase_url: str | None = None
     supabase_jwt_secret: SecretStr | None = None
     supabase_jwks_url: str | None = None
+    supabase_jwt_audience: str = "authenticated"
+    require_mfa_for_writes: bool = True        # dashboard writes need aal2 (TOTP) sessions
 
     # n8n
     n8n_base_url: str | None = None

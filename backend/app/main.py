@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import health, telegram
+from app.api.v1 import dashboard as dashboard_api
 from app.config import get_settings
 from app.core import db, redis
 from app.core.logging import configure_logging, get_logger, request_id_var
@@ -25,6 +26,7 @@ async def lifespan(app: FastAPI):
     pool = await db.init_pool(settings)
     redis.init_redis(settings.redis_url)
     app.state.services = None
+    app.state.pool = pool
     if pool is not None and settings.anthropic_api_key is not None:
         from app.core.container import build_services
         app.state.services = build_services(settings, pool, app.state.agent_definitions)
@@ -85,6 +87,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(telegram.router)
+    app.include_router(dashboard_api.router)
     return app
 
 

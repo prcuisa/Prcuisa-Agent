@@ -225,6 +225,24 @@ a different hash, so it needs a new approval.
 edit schedules) require `owner`/`admin` **and** an `aal2` (MFA-verified) session, checked by the API from the
 Supabase JWT.
 
+**Implemented in Phase 5:**
+- **Token verification (backend, `app/api/auth.py`):** the dashboard forwards the user's Supabase access token as
+  `Authorization: Bearer`. The API verifies it with JWKS (`SUPABASE_JWKS_URL`, ES256/RS256) or the legacy HS256
+  secret, requiring `exp`, `sub` and audience `SUPABASE_JWT_AUDIENCE` (`authenticated`). `alg: none` and other
+  algorithms are rejected. Membership is then read from `organization_members` for the configured organization:
+  a valid user who is not a member gets 403.
+- **Reads:** any member. **Writes** (`require_writer`): owner/admin, plus `aal2` while `REQUIRE_MFA_FOR_WRITES=true`.
+  Every write is audited (`actor_type=user`, `via=dashboard`). The audit log is readable by owner/admin only.
+- **Organization isolation:** every query is scoped by the caller's organization id. Another organization's task
+  answers 404, for reads and writes alike.
+- **Dashboard (Next.js):** pages are server components that call the API from the server with the session token, so
+  the browser never sees the backend's address. Writes go through server actions, which the backend re-authorizes.
+  The UI also disables controls the caller cannot use, as a convenience only.
+- **Realtime:** `GET /api/v1/events` is a server-sent event stream. It polls `task_events`, approvals and agent
+  updates every 2 s and ends when the token expires. The dashboard relays it through its own `/api/events` route,
+  and the client refreshes the page's server data on each change. Supabase Realtime was not used: it cannot be
+  verified without a cloud project, and the backend already knows the caller's organization.
+
 ## ADR-010 — Scheduling inside the backend (APScheduler-free, DB-driven)
 **Accepted.** `scheduled_jobs` rows (cron expression, `Asia/Jakarta`, agent, prompt template, budget cap,
 enabled flag) are read by a scheduler loop with a Postgres advisory lock so only one instance fires.

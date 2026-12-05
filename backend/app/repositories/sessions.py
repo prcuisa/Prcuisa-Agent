@@ -31,8 +31,8 @@ class SessionRepository:
         async with self._pool.acquire() as conn, conn.transaction():
             mid = await conn.fetchval(
                 """INSERT INTO public.agent_messages (organization_id, agent_id, session_id, task_id, role, content,
-                                                      external_message_id, metadata)
-                   VALUES ($1,$2,$3,$4,$5::public.message_role,$6,$7,$8::jsonb) RETURNING id""",
+                                                      external_message_id, metadata, created_at)
+                   VALUES ($1,$2,$3,$4,$5::public.message_role,$6,$7,$8::jsonb, clock_timestamp()) RETURNING id""",
                 organization_id, agent_id, session_id, task_id, role, content, external_message_id,
                 json.dumps(metadata or {}))
             await conn.execute("UPDATE public.agent_sessions SET last_message_at = now() WHERE id = $1 AND agent_id = $2",

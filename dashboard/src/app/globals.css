@@ -29,6 +29,8 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
   --color-chart-5: var(--chart-5);
+  --color-viz-1: var(--viz-1);
+  --color-viz-2: var(--viz-2);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
@@ -93,6 +95,9 @@
   --chart-3: #C2412D;
   --chart-4: #4D7A0B;
   --chart-5: #434242;
+  /* Data-viz categorical slots, validated (lightness band, chroma, CVD and normal-vision separation, 3:1). */
+  --viz-1: #009AA5;
+  --viz-2: #7C5CE0;
   --sidebar: #FFFFFF;
   --sidebar-foreground: #2A2A2A;
   --sidebar-primary: #00757D;
@@ -134,6 +139,8 @@
   --chart-3: #FF806E;
   --chart-4: #C8F169;
   --chart-5: #8A8989;
+  --viz-1: #00A9B3;
+  --viz-2: #9A7BF0;
   --sidebar: #181818;
   --sidebar-foreground: #D4D4D4;
   --sidebar-primary: #00C2CC;

@@ -1,0 +1,9 @@
+{
+  "_comment": "E2E test identities only. Used by the fake Auth server and the seed script; never real accounts.",
+  "password": "e2e-password-not-secret",
+  "users": [
+    { "id": "00000000-0000-4000-8000-0000000000e1", "email": "owner@e2e.test", "role": "owner", "aal": "aal2" },
+    { "id": "00000000-0000-4000-8000-0000000000e2", "email": "viewer@e2e.test", "role": "viewer", "aal": "aal2" },
+    { "id": "00000000-0000-4000-8000-0000000000e3", "email": "nomfa@e2e.test", "role": "owner", "aal": "aal1" }
+  ]
+}

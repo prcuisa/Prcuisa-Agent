@@ -21,7 +21,8 @@ async def build_engine(settings: Settings, pool: asyncpg.Pool, services, definit
         raise RuntimeError(f"organization '{settings.organization_slug}' not found; apply the seed migration")
     rows = await pool.fetch("SELECT slug, id FROM public.agents WHERE organization_id = $1", org)
     return TaskEngine(
-        repo=TaskRepository(pool), queue=queue, runner=services.runner, sessions=services.sessions,
+        repo=TaskRepository(pool), queue=queue, runner=services.runner if services else None,
+        sessions=services.sessions if services else None,
         memory=MemoryService(pool), approvals=ApprovalService(pool, ttl_hours=settings.approval_ttl_hours),
         audit=PgAuditSink(pool), definitions=definitions, organization_id=org,
         agent_ids={r["slug"]: r["id"] for r in rows}, notifier=notifier,

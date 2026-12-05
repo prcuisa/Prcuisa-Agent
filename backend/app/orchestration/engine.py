@@ -73,6 +73,8 @@ class TaskEngine:
         self.repo, self.queue, self._runner, self._sessions = repo, queue, runner, sessions
         self.memory, self.approvals, self._audit, self._defs = memory, approvals, audit, definitions
         self.organization_id, self._agent_ids, self.notifier, self.cfg = organization_id, dict(agent_ids), notifier, config
+        # Without a model provider the engine still serves reads, cancellation and retries, but runs nothing.
+        self.can_run = runner is not None
 
     # ================================================================ entry points
     async def submit(self, request: str, *, origin: dict | None = None, dedupe_key: str | None = None,
@@ -109,6 +111,23 @@ class TaskEngine:
                 fresh = await self.repo.get(task_id)
                 await self._after_settle(fresh)
         return ids
+
+    async def retry(self, task_id: UUID, *, actor: str = "user") -> bool:
+        """Manually re-queue a FAILED or BLOCKED task (root, or a subtask whose parent is still waiting)."""
+        task = await self.repo.get(task_id)
+        if task is None or task.status not in ("FAILED", "BLOCKED"):
+            return False
+        if task.parent_task_id is not None:
+            parent = await self.repo.get(task.parent_task_id)
+            if not (parent.status == "IN_PROGRESS" and parent.stage == "wait"):
+                return False
+        ok = await self.repo.requeue(task, actor_type=actor)
+        if ok:
+            await self._audit.write(AuditEvent(organization_id=self.organization_id, actor_type=actor, action="task.retry",
+                                               result="success", target_type="task", target_id=str(task_id),
+                                               task_id=task_id, detail={"from": task.status}))
+            await self._enqueue(task_id)
+        return ok
 
     async def run(self, task_id: UUID) -> None:
         """Execute one stage of one task. Safe to call for any id, any number of times."""

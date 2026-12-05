@@ -1,7 +1,8 @@
 import { Suspense } from "react";
-import { SidebarNav } from "@/components/shell/sidebar-nav";
+import { NavList, SidebarNav } from "@/components/shell/sidebar-nav";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { UserBadge } from "@/components/shell/user-badge";
+import { LiveRefresh } from "@/components/studio/live-refresh";
 
 export default function StudioLayout({ children }: LayoutProps<"/">) {
   return (
@@ -13,13 +14,16 @@ export default function StudioLayout({ children }: LayoutProps<"/">) {
           </p>
           <p className="text-xs text-muted-foreground">AI Workforce</p>
         </div>
-        <SidebarNav />
+        <Suspense fallback={<NavList pathname={null} />}>
+          <SidebarNav />
+        </Suspense>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b bg-background/95 px-4 md:px-6">
           <p className="font-heading text-sm font-semibold md:hidden">PRCUISA Agent Studio</p>
           <div className="hidden md:block" />
           <div className="flex items-center gap-3">
+            <LiveRefresh />
             <Suspense fallback={<span className="h-4 w-32 animate-pulse rounded bg-muted" />}>
               <UserBadge />
             </Suspense>

@@ -23,9 +23,10 @@ class Runtime:
     queue: WorkQueue | None = None
 
     def worker(self, settings: Settings) -> Worker | None:
-        if self.queue is None or (self.engine is None and self.telegram is None):
+        runnable = self.engine if self.engine is not None and self.engine.can_run else None
+        if self.queue is None or (runnable is None and self.telegram is None):
             return None
-        return Worker(self.queue, engine=self.engine, telegram=self.telegram, concurrency=settings.worker_concurrency,
+        return Worker(self.queue, engine=runnable, telegram=self.telegram, concurrency=settings.worker_concurrency,
                       sweep_interval_s=settings.worker_sweep_interval_s, reclaim_idle_s=settings.worker_reclaim_idle_s)
 
 
@@ -35,13 +36,13 @@ async def bootstrap(settings: Settings, pool, redis, definitions, services, *, q
         queue = WorkQueue(redis)
     gw, statuses = await build_gateway(settings, pool, redis, definitions, services, environ=environ, queue=queue)
     engine = None
-    if pool is not None and services is not None:
+    if pool is not None:
         notifier = TelegramNotifier(gw, settings.telegram_ceo_user_id) if gw is not None else None
         engine = await build_engine(settings, pool, services, definitions, queue, notifier)
-        if gw is not None:
+        if gw is not None and engine.can_run:
             gw.engine = engine
-    else:
-        log.warning("task_engine_disabled", reason="DATABASE_URL and ANTHROPIC_API_KEY are both required")
+    if engine is None or not engine.can_run:
+        log.warning("task_engine_disabled", reason="DATABASE_URL and ANTHROPIC_API_KEY are both required to run tasks")
     if queue is None:
         log.warning("work_queue_disabled", reason="Redis not configured: tasks will not run, Telegram runs in-process")
     return Runtime(telegram=gw, telegram_bots=statuses, engine=engine, queue=queue)

@@ -5,12 +5,16 @@ import { SECTIONS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 export function SidebarNav() {
-  const pathname = usePathname();
+  return <NavList pathname={usePathname()} />;
+}
+
+/** Plain list; with pathname null (prerendered shell, before the URL is known) nothing is marked active. */
+export function NavList({ pathname }: { pathname: string | null }) {
   return (
     <nav aria-label="Main" className="flex flex-col gap-0.5">
       {SECTIONS.map(({ slug, label, icon: Icon }) => {
         const href = `/${slug}`;
-        const active = slug === "" ? pathname === "/" : pathname.startsWith(href);
+        const active = pathname != null && (slug === "" ? pathname === "/" : pathname.startsWith(href));
         return (
           <Link
             key={label}

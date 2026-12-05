@@ -25,7 +25,7 @@ AIAgent` succeeds.
 | Anthropic Messages API | `AsyncAnthropic.beta.messages.create` (server-side fallbacks beta, `output_config.effort`) | Provider tests against the fake server: error mapping, refusals, usage | **Blocked: no API key.** Run `python -m app.cli.live_check --yes --hermes` once a key exists |
 | Telegram Bot API | `setWebhook` (`secret_token`, `allowed_updates=["message"]`, `drop_pending_updates`, `max_connections`), `deleteWebhook`, `getMe`, `getWebhookInfo`, `setMyCommands`, `sendMessage` (plain text, `reply_parameters`, `link_preview_options`), `sendChatAction` | Fake Bot API server: client, gateway and onboarding CLI tests. Webhook path tested through Nginx in the local stack | Works against the fake server. **Live blocked: no bot tokens.** Run `python -m app.cli.telegram_setup --check` once tokens exist |
 | Supabase Postgres | Standard Postgres 15+; RLS; `auth.uid()`; `auth.jwt()` | Local PG16 with auth shim | Cloud project **blocked** |
-| Supabase Auth (MFA/TOTP, `aal` claim) | JWT verification in API (HS256 legacy secret or JWKS) | Unit tests with locally signed JWTs | Cloud **blocked** |
+| Supabase Auth (MFA/TOTP, `aal` claim) | JWT verification in API (HS256 legacy secret or JWKS). Dashboard uses `@supabase/ssr` (`signInWithPassword`, `getUser`, `getClaims`, `mfa.getAuthenticatorAssuranceLevel`) | API tests with locally signed JWTs. Playwright E2E against a fake GoTrue server (password grant, refresh, `/user`) issuing HS256 tokens | Cloud **blocked**. The asymmetric (JWKS) path is unit-tested only |
 | Redis 7 | Streams + consumer groups (`XADD`, `XREADGROUP`, `XACK`, `XAUTOCLAIM`), token bucket via Lua | Local redis-server; worker verified in the Compose stack | OK |
 | n8n | Outbound webhooks signed with HMAC; health via `/healthz` | Client + tests with mock server | **Blocked: no instance URL / secret** |
 | Docker Engine / Compose | Compose spec v2 | Local daemon | OK |
@@ -46,6 +46,8 @@ AIAgent` succeeds.
 7. Telegram updates go through the Redis worker. Delivery is at least once, and an update that has already been
    processed is skipped. If one turn runs longer than `WORKER_RECLAIM_IDLE_S` (20 min by default), a second worker
    could reclaim and repeat it. Without Redis, the gateway falls back to in-process handling.
+10. The dashboard's realtime stream polls Postgres every 2 s per open tab. Fine for a few operators; move to
+   LISTEN/NOTIFY or Supabase Realtime if the audience grows.
 9. Structured outputs (`output_config.format`) are tested only against the fake Anthropic transport (the request
    shape). The live check with a real key is still pending.
 8. Nginx does not restrict `/telegram/webhook/` to Telegram's IP ranges (149.154.160.0/20, 91.108.4.0/22). Behind

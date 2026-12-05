@@ -222,6 +222,21 @@ class TaskRepository:
                               detail or {})
             return True
 
+    async def requeue(self, task: Task, actor_type: str = "user") -> bool:
+        """Manual retry: back to QUEUED with a fresh retry allowance (bounded by the max_executions CHECK)."""
+        async with self.pool.acquire() as c, c.transaction():
+            row = await c.fetchrow(
+                """UPDATE public.tasks SET status = 'QUEUED', version = version + 1, error = NULL, not_before = NULL,
+                     retry_count = 0, completed_at = NULL,
+                     max_executions = LEAST(50, GREATEST(max_executions, execution_count + max_retries + 1))
+                   WHERE id = $1 AND status = $2::public.task_status AND version = $3 RETURNING id""",
+                task.id, task.status, task.version)
+            if row is None:
+                return False
+            await self._event(c, task.organization_id, task.id, "manual_retry", task.status, "QUEUED", actor_type, None,
+                              {"previous_error": (task.error or "")[:500]})
+            return True
+
     async def resume_parent(self, parent_id: UUID) -> bool:
         """wait -> QUEUED/consolidate, exactly once even if several children settle at the same moment."""
         async with self.pool.acquire() as c, c.transaction():

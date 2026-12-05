@@ -117,3 +117,35 @@ done yet (bounded by the tree cost limit). A worker can repeat a turn that runs 
 
 Next: **Phase 5** — dashboard sections backed by the API (tasks, agents, approvals, memory, usage) with realtime
 updates.
+
+### 2026-12-05 — Phase 5 complete (cloud Supabase blocked)
+| Milestone | Result | Evidence |
+|---|---|---|
+| M5.1 Dashboard API | Done | `/api/v1`: me, overview, agents (+detail with composed prompt, permissions, runs, schedules), conversations, tasks (+detail with subtasks, events, approvals), approvals, workflows, knowledge, analytics, costs, settings, audit |
+| M5.2 Auth + roles | Done | Supabase JWT verified (JWKS or HS256, audience, expiry, no `alg: none`). Membership required. Viewer reads; owner/admin writes with MFA (`aal2`). Organization-scoped queries |
+| M5.3 Writes | Done | Create task (503 while no model provider), cancel subtree, retry failed, approve/reject (once, bound to the hash; "not executed" stated), pause/resume agent, budgets and run limit. All audited |
+| M5.4 Realtime | Done | SSE change stream from the backend, relayed by the dashboard; pages refresh on change. Live indicator in the header |
+| M5.5 Eleven sections | Done | Overview, Employees, Conversations, Tasks (kanban), Approvals, Workflows, Knowledge Base, Analytics, Cost Center, System Health, Settings. All read from the API; empty states instead of sample data |
+| M5.6 E2E | Done | Playwright against a production Next build + real backend + local Postgres/Redis, with a fake Supabase Auth server issuing HS256 tokens (`npm run e2e`) |
+
+Total: 164 backend tests passing (7 new dashboard API tests: auth failures, roles/MFA, org isolation, audited
+writes, SSE). 8 Playwright smoke tests passing: sign-in and rejection, all 11 sections with real data, an
+employee prompt and an audited pause, viewer read-only, owner without MFA blocked, approval decided once,
+retry of a failed task, and the board updating live when another session cancels a task. Typecheck, lint and
+`next build` clean. Backend image rebuilt, and the v1 routes were checked inside it.
+
+Charts use two categorical slots validated for lightness, chroma, colour-vision deficiency and contrast in both
+themes. Every chart has hover tooltips, a legend (for two or more series) and a table view.
+
+Blocked: sign-in against the real Supabase project (URL, publishable key, JWKS). Live data needs the API key and bots.
+
+Known limitations:
+- Schedules are listed but not editable or executed (scheduler is Phase 6).
+- Members are managed in Supabase, not invited from the dashboard.
+- No prompt editing from the UI yet.
+- VPS resource metrics are not collected.
+- The SSE stream polls the database (2 s per connection), which is fine for a handful of operators.
+- The dashboard is not containerized yet (Phase 6, with deployment).
+
+Next: **Phase 6** — security hardening and cost controls: atomic budget reservation, scheduler, sandbox for
+workspace tools, dashboard container, rate limits, backups.

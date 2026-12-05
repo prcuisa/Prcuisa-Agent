@@ -2,7 +2,7 @@
 
 Ten specialised AI employees, ten Telegram bots, one orchestrator and the **Agent Studio** dashboard.
 
-> Status: **Phase 1 (Foundation) complete.** See `docs/` for the assessment, architecture decisions,
+> Status: **Phase 5 (Agent Studio) complete.** See `docs/` for the assessment, architecture decisions,
 > compatibility report, roadmap and the credentials still needed. Nothing here has been deployed.
 
 ## Layout
@@ -55,7 +55,11 @@ curl localhost:8080/health
 cd ../dashboard
 npm ci
 npm run typecheck && npm run lint && npx next build
-npm run dev      # http://localhost:3000 (needs NEXT_PUBLIC_SUPABASE_* to sign in)
+npm run dev      # http://localhost:3000 (needs NEXT_PUBLIC_SUPABASE_* to sign in, API_INTERNAL_URL for data)
+
+# Dashboard end-to-end tests: seeds a throw-away local database (prcuisa_e2e), builds against a fake
+# Supabase Auth server, starts the backend on :8100 and the dashboard on :3100, runs Playwright.
+npm run e2e
 ```
 
 If you build images behind a TLS-inspecting proxy, pass its CA as a BuildKit secret (never baked into the image):
